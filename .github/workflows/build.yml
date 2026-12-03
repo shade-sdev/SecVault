@@ -1,8 +1,8 @@
 name: Build and Release SecVault
 
 # Every push to master builds and tests. If `applicationVersion` in SecVault/gradle.properties has no release yet,
-# the same run also publishes the release and then points update.json at it, so bumping the version is the only
-# manual step. Pull requests only build and test.
+# the same run also publishes the release with a signed update.json, so bumping the version is the only manual step.
+# Pull requests only build and test.
 on:
   push:
     branches:
@@ -128,21 +128,9 @@ jobs:
             throw 'Add the UPDATE_SIGNING_KEY repository secret (see README, "Releasing") so CI can sign update.json.'
           }
 
-      - name: Create GitHub Release
-        if: steps.version.outputs.release == 'true'
-        uses: ncipollo/release-action@v1
-        with:
-          artifacts: SecVault.zip,SecVault.zip.sha256
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag: ${{ steps.version.outputs.version }}
-          commit: ${{ github.sha }}
-          name: SecVault ${{ steps.version.outputs.version }}
-          generateReleaseNotes: true
-          body: |
-            SecVault.zip SHA-256: `${{ steps.hash.outputs.sha256 }}`
-
-      # Installed copies update only once update.json points at the new release, so this runs last.
-      - name: Publish signed update.json
+      # The updater reads update.json from the latest release, so it ships as a release asset and CI never has to
+      # push to master. It is uploaded last, after the zip it points to.
+      - name: Sign update.json
         if: steps.version.outputs.release == 'true'
         shell: pwsh
         env:
@@ -150,25 +138,35 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           SHA256: ${{ steps.hash.outputs.sha256 }}
         run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
           $key = Join-Path $env:RUNNER_TEMP 'update-signing-key.pem'
           Set-Content -Path $key -Value $env:UPDATE_SIGNING_KEY -NoNewline
           try {
             [ordered]@{
               Version     = $env:VERSION
-              DownloadUrl = "https://github.com/${{ github.repository }}/releases/download/$env:VERSION/SecVault.zip"
+              DownloadUrl = "https://github.com/${{ github.repository }}/releases/download/$($env:VERSION)/SecVault.zip"
               Sha256      = $env:SHA256
-            } | ConvertTo-Json | Set-Content update.json -Encoding utf8NoBOM
-            ./scripts/sign-update.ps1 -UpdateJson update.json -KeyPath $key
+            } | ConvertTo-Json | Set-Content dist/update.json -Encoding utf8NoBOM
+            ./scripts/sign-update.ps1 -UpdateJson dist/update.json -KeyPath $key
           } finally {
             Remove-Item $key -ErrorAction SilentlyContinue
           }
 
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add update.json
-          git commit -m "Release $env:VERSION: update update.json"
-          # master may have moved on while this run was building.
-          git pull --rebase origin master
-          git push origin HEAD:master
-          if ($LASTEXITCODE -ne 0) { throw 'Could not push update.json.' }
-          "Installed copies will now update to **$env:VERSION**." >> $env:GITHUB_STEP_SUMMARY
+      - name: Create GitHub Release
+        if: steps.version.outputs.release == 'true'
+        uses: ncipollo/release-action@v1
+        with:
+          artifacts: SecVault.zip,SecVault.zip.sha256,dist/update.json
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag: ${{ steps.version.outputs.version }}
+          commit: ${{ github.sha }}
+          name: SecVault ${{ steps.version.outputs.version }}
+          makeLatest: true
+          generateReleaseNotes: true
+          body: |
+            SecVault.zip SHA-256: `${{ steps.hash.outputs.sha256 }}`
+
+      - name: Summary
+        if: steps.version.outputs.release == 'true'
+        shell: pwsh
+        run: '"Released **${{ steps.version.outputs.version }}**. Installed copies will now update to it." >> $env:GITHUB_STEP_SUMMARY'

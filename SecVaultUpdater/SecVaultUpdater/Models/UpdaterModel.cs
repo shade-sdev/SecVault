@@ -11,9 +11,13 @@ namespace SecVaultUpdater.Models;
 
 public static class UpdaterModel
 {
-    
+
+    /// <summary>
+    /// The signed update.json attached to the latest GitHub release. CI uploads it with every release, so a new
+    /// version is offered as soon as its release is published. (Updaters before 0.6.1 read update.json from master.)
+    /// </summary>
     public const string UpdateJsonUrl =
-        "https://raw.githubusercontent.com/shade-sdev/SecVault/refs/heads/master/update.json";
+        "https://github.com/shade-sdev/SecVault/releases/latest/download/update.json";
 
     private static readonly HttpClient Client = new();
 
@@ -92,7 +96,7 @@ public static class UpdaterModel
     /// </summary>
     /// <summary>
     /// Public half of the release signing key (ECDSA P-256). scripts/sign-update.ps1 signs update.json with the
-    /// private half, which is kept off GitHub, so a changed update.json or release is rejected.
+    /// private half, which only CI (the UPDATE_SIGNING_KEY secret) has, so a changed update.json or release is rejected.
     /// </summary>
     private const string UpdateSigningPublicKey = """
         -----BEGIN PUBLIC KEY-----

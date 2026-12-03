@@ -31,7 +31,7 @@ plugins {
 }
 
 group = "shade.dev.local"
-version = "0.6.0-SNAPSHOT"
+version = "0.6.1-SNAPSHOT"
 
 repositories {
     mavenCentral()

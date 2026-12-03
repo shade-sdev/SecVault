@@ -8,7 +8,7 @@ A Windows desktop password and credit card vault built with Kotlin and Compose f
 | --- | --- |
 | `SecVault/` | The desktop app (Kotlin, Compose for Desktop, Exposed + SQLite, Koin, Voyager). |
 | `SecVaultUpdater/` | Avalonia (.NET 9) updater that downloads and installs new releases. |
-| `update.json` | Latest version info read by the updater. |
+| `update.json` | Version info for updaters older than 0.6.1; newer ones read it from the latest release. |
 | `.github/workflows/build.yml` | Builds and tests on Windows; releases automatically when the version is bumped. |
 
 App code (`SecVault/src/main/kotlin`) follows MVVM:
@@ -100,9 +100,13 @@ Tests use throwaway SQLite databases and a separate home folder (`build/test-hom
 ## Releasing
 
 Bump `applicationVersion` in `SecVault/gradle.properties` and push to `master`. That's all. When CI sees a version
-with no release yet, it runs the tests, builds `SecVault.zip`, creates the tag and GitHub release, then writes and
-signs `update.json` and pushes it to `master`. Installed copies start updating from that moment. Pushes that don't
-change the version only build and test.
+with no release yet, it runs the tests, builds `SecVault.zip`, signs `update.json`, then creates the tag and a GitHub
+release with both files. The updater reads `update.json` from the latest release, so installed copies start updating
+as soon as the release is published. CI never pushes to `master`. Pushes that don't change the version only build
+and test.
+
+`update.json` in the repository is only read by updaters older than 0.6.1. It points them at 0.6.1, which brings
+the new updater, and doesn't need changing again.
 
 If the `WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD` secrets are set, the executables are also
 Authenticode-signed.
