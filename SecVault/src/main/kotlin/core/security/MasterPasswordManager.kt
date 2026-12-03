@@ -1,11 +1,11 @@
 package core.security
 
 import core.security.MasterPasswordManager.Constants.KEY_ALGORITHM
+import core.security.MasterPasswordManager.Constants.LEGACY_ITERATIONS
 import core.security.MasterPasswordManager.Constants.SECRET_KEY_ALGORITHM
 import core.security.MasterPasswordManager.Constants.TRANSFORMATION
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
-import java.security.spec.KeySpec
 import java.util.*
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -14,7 +14,7 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Object responsible for managing master passwords, including encryption and decryption.
+ * Object responsible for managing master passwords, including key derivation, encryption and decryption.
  */
 object MasterPasswordManager {
 
@@ -22,34 +22,30 @@ object MasterPasswordManager {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_ALGORITHM = "PBKDF2WithHmacSHA256"
         const val SECRET_KEY_ALGORITHM = "AES"
+
+        /** Iterations used for new keys (OWASP 2023 recommendation for PBKDF2-HMAC-SHA256). */
+        const val DEFAULT_ITERATIONS = 600_000
+
+        /** Iterations used by the legacy key derivation (salt = master password). */
+        const val LEGACY_ITERATIONS = 65_536
+
+        /** Known plaintext stored encrypted per user to verify the master password. */
+        const val KEY_CHECK_PLAINTEXT = "secvault-key-check-v1"
+
+        const val SALT_LENGTH = 16
+        const val KEY_LENGTH_BITS = 256
     }
 
-    /**
-     * Converts a plain string to a secure character array.
-     *
-     * @param value The plain string to convert.
-     * @return The secure character array.
-     */
-    fun convertToSecureString(value: String): CharArray = value.toCharArray()
-
-    /**
-     * Converts a secure character array back to a plain string.
-     *
-     * @param secureString The secure character array to convert.
-     * @return The plain string.
-     */
-    fun convertToUnsecureString(secureString: CharArray): String = String(secureString)
+    private val secureRandom = SecureRandom()
 
     /**
      * Encrypts a plain text string using the provided key.
      *
-     * @param plainText The plain text string to encrypt.
-     * @param key The encryption key.
-     * @return The encrypted string, encoded in Base64.
+     * @return The encrypted string (IV + ciphertext), encoded in Base64.
      */
     fun encryptString(plainText: String, key: ByteArray): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        val iv = ByteArray(12).apply { SecureRandom().nextBytes(this) }
+        val iv = ByteArray(12).apply { secureRandom.nextBytes(this) }
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, SECRET_KEY_ALGORITHM), GCMParameterSpec(128, iv))
         val encrypted = cipher.doFinal(plainText.toByteArray(StandardCharsets.UTF_8))
         return Base64.getEncoder().encodeToString(iv + encrypted)
@@ -58,9 +54,7 @@ object MasterPasswordManager {
     /**
      * Decrypts an encrypted string using the provided key.
      *
-     * @param encryptedText The encrypted string, encoded in Base64.
-     * @param key The decryption key.
-     * @return The decrypted plain text string.
+     * @throws Exception if the key is wrong or the data was tampered with.
      */
     fun decryptString(encryptedText: String, key: ByteArray): String {
         val combined = Base64.getDecoder().decode(encryptedText)
@@ -72,15 +66,49 @@ object MasterPasswordManager {
     }
 
     /**
-     * Generates a key from a secret key string using PBKDF2 with HMAC SHA-256.
-     *
-     * @param secretKey The secret key string.
-     * @return The generated key as a byte array.
+     * Generates a new random salt, Base64 encoded.
      */
-    fun getKey(secretKey: String): ByteArray {
-        val salt = secretKey.toByteArray(StandardCharsets.UTF_8)
-        val spec: KeySpec = PBEKeySpec(secretKey.toCharArray(), salt, 65536, 256)
-        return SecretKeyFactory.getInstance(KEY_ALGORITHM).generateSecret(spec).encoded
+    fun generateSalt(): String {
+        val salt = ByteArray(Constants.SALT_LENGTH).apply { secureRandom.nextBytes(this) }
+        return Base64.getEncoder().encodeToString(salt)
+    }
+
+    /**
+     * Derives an AES key from the master password and a per-user random salt using PBKDF2-HMAC-SHA256.
+     */
+    fun deriveKey(masterPassword: CharArray, salt: String, iterations: Int): ByteArray {
+        val spec = PBEKeySpec(masterPassword, Base64.getDecoder().decode(salt), iterations, Constants.KEY_LENGTH_BITS)
+        try {
+            return SecretKeyFactory.getInstance(KEY_ALGORITHM).generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    /**
+     * Legacy key derivation that used the master password as its own salt.
+     * Only used to read data written by older versions so it can be re-encrypted.
+     */
+    fun deriveLegacyKey(masterPassword: CharArray): ByteArray {
+        val salt = String(masterPassword).toByteArray(StandardCharsets.UTF_8)
+        val spec = PBEKeySpec(masterPassword, salt, LEGACY_ITERATIONS, Constants.KEY_LENGTH_BITS)
+        try {
+            return SecretKeyFactory.getInstance(KEY_ALGORITHM).generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    /**
+     * Encrypts the known key-check value with the given key.
+     */
+    fun createKeyCheck(key: ByteArray): String = encryptString(Constants.KEY_CHECK_PLAINTEXT, key)
+
+    /**
+     * Returns true if the key decrypts the stored key-check value.
+     */
+    fun verifyKeyCheck(keyCheck: String, key: ByteArray): Boolean {
+        return runCatching { decryptString(keyCheck, key) == Constants.KEY_CHECK_PLAINTEXT }.getOrDefault(false)
     }
 
 }

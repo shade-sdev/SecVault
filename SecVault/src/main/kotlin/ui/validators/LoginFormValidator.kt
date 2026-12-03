@@ -1,5 +1,6 @@
 package ui.validators
 
+import androidx.compose.runtime.mutableStateOf
 import core.form.FormField
 import core.form.FormFieldName
 import core.form.validation.FormValidator
@@ -11,7 +12,9 @@ fun loginFormValidator(): FormValidator {
             .addField(
                 LoginFormFieldName.USERNAME, FormField(
                     validator = Validator()
-                            .addRule(notNullRule(LoginFormFieldName.USERNAME.fieldName))
+                            .addRule(notNullRule(LoginFormFieldName.USERNAME.fieldName)),
+                    // Pre-fill the signed-in Windows user.
+                    value = mutableStateOf(System.getProperty("user.name").orEmpty())
                 )
             )
             .addField(

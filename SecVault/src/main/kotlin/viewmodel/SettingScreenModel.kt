@@ -12,6 +12,8 @@ import core.models.dto.GoogleDriveConfigDto
 import core.models.enumeration.FileExtensions
 import core.security.SecurityContext
 import core.service.ExcelImportService
+import core.service.ExcelExportService
+import core.security.AuthenticationManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,10 +30,12 @@ class SettingScreenModel(
     private val googleAuthManager: GoogleAuthManager,
     private val importExcelImportService: ExcelImportService,
     private val backupJob: BackupJob,
+    private val exportService: ExcelExportService,
+    private val authenticationManager: AuthenticationManager,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ScreenModel {
 
-    private val _settingState = MutableStateFlow<UiState<Boolean>>(UiState.Loading)
+    private val _settingState = MutableStateFlow<UiState<Boolean>>(UiState.Idle)
     val settingState: StateFlow<UiState<Boolean>> = _settingState.asStateFlow()
 
     private val _jsonFileDialogState = MutableStateFlow(false)
@@ -42,6 +46,19 @@ class SettingScreenModel(
 
     private val _saveExcelFileDialogState = MutableStateFlow(false)
     val saveExcelFileDialogState: StateFlow<Boolean> = _saveExcelFileDialogState.asStateFlow()
+
+    private val _shareEmail = MutableStateFlow("")
+    val shareEmail: StateFlow<String> = _shareEmail.asStateFlow()
+
+    private val _lastBackup = MutableStateFlow<java.time.LocalDateTime?>(null)
+    val lastBackup: StateFlow<java.time.LocalDateTime?> = _lastBackup.asStateFlow()
+
+    private val _shareEmailConfirmed = MutableStateFlow(false)
+    val shareEmailConfirmed: StateFlow<Boolean> = _shareEmailConfirmed.asStateFlow()
+
+    private companion object {
+        val EMAIL_REGEX = Regex("""^[^@\s]+@[^@\s]+\.[^@\s]+$""")
+    }
 
     private val _googleAppState = MutableStateFlow<GoogleAppState?>(GoogleAppState.getInitialAppState())
     val googleAppState: StateFlow<GoogleAppState?> = _googleAppState.asStateFlow()
@@ -79,18 +96,63 @@ class SettingScreenModel(
         return null
     }
 
-    fun saveTemplateDialog(): File {
-        FileDialog(null as Frame?, "Save Template", FileDialog.SAVE).apply {
-            file = "SecVault_Import_Template.xlsx"
+    /** Asks where to save the import template; null if the user cancels. */
+    fun saveTemplateDialog(): File? = saveDialog("Save Template", "SecVault_Import_Template.xlsx")
+
+    private fun saveDialog(title: String, defaultName: String): File? {
+        val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE).apply {
+            file = defaultName
             isVisible = true
-        }.let { dialog ->
-            dialog.directory?.let { dir ->
-                dialog.file?.let { file ->
-                    return File(dir, file)
+        }
+        val dir = dialog.directory ?: return null
+        val name = dialog.file ?: return null
+        return File(dir, if (name.endsWith(".xlsx", ignoreCase = true)) name else "$name.xlsx")
+    }
+
+    /**
+     * Exports the vault to a local .xlsx protected with the master password (same format as backups; it can be
+     * imported again or opened in Excel with the master password).
+     */
+    fun exportVault() {
+        screenModelScope.launch(dispatcher) {
+            _settingState.value = UiState.Loading
+            when (val export = exportService.exportExcel()) {
+                is Result.Error -> _settingState.value = UiState.Error(export.message)
+                is Result.Success -> {
+                    val target = saveDialog("Export Vault", export.data.fileName)
+                    if (target == null) {
+                        _settingState.value = UiState.Idle
+                        return@launch
+                    }
+                    _settingState.value = try {
+                        target.writeBytes(export.data.data)
+                        UiState.Success(true, "Exported to ${target.name}. Open it with your master password.")
+                    } catch (e: Exception) {
+                        UiState.Error("Could not write ${target.name}: ${e.message}")
+                    }
                 }
             }
         }
-        return File("SecVault_Import_Template.xlsx")
+    }
+
+    fun changeMasterPassword(current: String, new: String, confirm: String, onDone: () -> Unit) {
+        if (new != confirm) {
+            _settingState.value = UiState.Error("The new passwords don't match.")
+            return
+        }
+        screenModelScope.launch(dispatcher) {
+            _settingState.value = UiState.Loading
+            _settingState.value = when (val result = authenticationManager.changeMasterPassword(current, new)) {
+                is Result.Success -> {
+                    onDone()
+                    // The next backup re-protects the Drive file with the new master password.
+                    backupJob.start()
+                    UiState.Success(true, result.data)
+                }
+
+                is Result.Error -> UiState.Error(result.message)
+            }
+        }
     }
 
     fun saveConfigFile(file: ByteArray) {
@@ -109,7 +171,7 @@ class SettingScreenModel(
             _settingState.value = UiState.Loading
             when (val result =
                 importExcelImportService.importExcel(file)) {
-                is Result.Success -> _settingState.value = UiState.Success(true, "File successfully imported")
+                is Result.Success -> _settingState.value = UiState.Success(true, result.data.message)
                 is Result.Error -> _settingState.value = UiState.Error(result.message)
             }
         }
@@ -130,7 +192,10 @@ class SettingScreenModel(
         screenModelScope.launch(dispatcher) {
             _settingState.value = UiState.Loading
             when (val result = backupJob.start()) {
-                is Result.Success -> _settingState.value = UiState.Success(result.data, "Backup successful")
+                is Result.Success -> {
+                    _settingState.value = UiState.Success(true, result.data)
+                    loadShareEmail()
+                }
                 is Result.Error -> _settingState.value = UiState.Error(result.message)
             }
         }
@@ -157,6 +222,60 @@ class SettingScreenModel(
 
     fun clearError() {
         _settingState.value = UiState.Idle
+    }
+
+    /**
+     * Loads the confirmed backup share email, or suggests the account email if none is confirmed yet.
+     */
+    fun loadShareEmail() {
+        screenModelScope.launch(dispatcher) {
+            val userId = SecurityContext.getUserId ?: return@launch
+            val config = (googleDriveConfigRepository.findByUserId(userId) as? Result.Success)?.data
+            _lastBackup.value = config?.lastBackupDate
+            val confirmed = config?.shareEmail
+            _shareEmailConfirmed.value = confirmed != null
+            _shareEmail.value = confirmed ?: SecurityContext.authenticatedUser?.email.orEmpty()
+        }
+    }
+
+    fun onShareEmailChange(email: String) {
+        _shareEmail.value = email
+        _shareEmailConfirmed.value = false
+    }
+
+    /**
+     * Saves the email the backup folder is shared with. Backups do not run until this is confirmed.
+     */
+    fun confirmShareEmail() {
+        val email = _shareEmail.value.trim()
+        if (!EMAIL_REGEX.matches(email)) {
+            _settingState.value = UiState.Error("Enter a valid email address.")
+            return
+        }
+        screenModelScope.launch(dispatcher) {
+            _settingState.value = UiState.Loading
+            when (val result = googleDriveConfigRepository.updateShareEmail(SecurityContext.getUserId!!, email)) {
+                is Result.Success -> {
+                    _shareEmailConfirmed.value = true
+                    _settingState.value = UiState.Success(true, "Backups will be shared with $email")
+                }
+
+                is Result.Error -> _settingState.value = UiState.Error(result.message)
+            }
+        }
+    }
+
+    /**
+     * Permanently deletes backup folders and files this service account created, except the current folder.
+     */
+    fun deleteOldBackups() {
+        screenModelScope.launch(dispatcher) {
+            _settingState.value = UiState.Loading
+            _settingState.value = when (val result = backupJob.deleteOldBackups()) {
+                is Result.Success -> UiState.Success(true, result.data)
+                is Result.Error -> UiState.Error(result.message)
+            }
+        }
     }
 
 }

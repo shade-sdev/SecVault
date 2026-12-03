@@ -10,12 +10,12 @@ import java.util.*
 
 object CreditCardTable : AuditableTable(name = "credit_cards") {
     val user = reference("user_id", UsersTable)
-    val name = varchar("name", length = 255)
+    val name = text("name")
     val owner = reference("owner_id", UsersTable)
-    val number = varchar("number", length = 255)
-    val cvc = varchar("cvc", 255).nullable()
-    val pin = varchar("pin", 255).nullable()
-    val expiryDate = varchar("expiry_date", length = 5)
+    val number = text("number")
+    val cvc = text("cvc").nullable()
+    val pin = text("pin").nullable()
+    val expiryDate = text("expiry_date")
     val notes = text("notes").nullable()
     val favorite = bool("favorite").default(false)
     val deleted = bool("deleted").default(false)

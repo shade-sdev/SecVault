@@ -1,60 +1,37 @@
 package core.models
 
-import repository.creditcard.CreditCard
-import repository.password.Password
+import core.models.view.CreditCardView
+import core.models.view.NoteView
+import core.models.view.PasswordView
 import java.util.*
 
+/**
+ * The entry shown in the details panel. At most one of the three is set.
+ */
 data class SelectedCredential(
-    val password: Password?,
-    val creditCard: CreditCard?
+    val password: PasswordView? = null,
+    val creditCard: CreditCardView? = null,
+    val note: NoteView? = null
 ) {
 
-    fun getTitle(type: DefaultMenuItem): String {
-        return when(type) {
-            DefaultMenuItem.PASSWORDS -> {
-                password?.name?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() } ?: ""
-            }
-
-            DefaultMenuItem.CREDIT_CARD -> {
-                creditCard?.name?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() } ?: ""
-            }
-
-            DefaultMenuItem.NOTES -> TODO()
-        }
+    fun getTitle(): String = when {
+        password != null -> password.name.ifBlank { "(unreadable)" }
+        creditCard != null -> creditCard.name.ifBlank { "(unreadable)" }
+        note != null -> note.title.ifBlank { "(unreadable)" }
+        else -> ""
     }
 
-    fun getDescription(type: DefaultMenuItem): String {
-        return when(type) {
-            DefaultMenuItem.PASSWORDS -> {
-                password?.email?.takeIf { it.isNotEmpty() } ?: password?.username ?: ""
-            }
-
-            DefaultMenuItem.CREDIT_CARD -> {
-                creditCard?.number ?: ""
-            }
-
-            DefaultMenuItem.NOTES -> TODO()
-        }
+    fun getDescription(): String = when {
+        password != null -> password.email.ifBlank { password.username }
+        creditCard != null -> creditCard.maskedNumber
+        note != null -> note.preview
+        else -> ""
     }
 
-    fun isSelected(): Boolean {
-        return password != null || creditCard != null
-    }
+    fun isSelected(): Boolean = getId() != null
 
-    fun isFavorite(): Boolean {
-        return (password != null || creditCard != null) && (password?.favorite == true || creditCard?.favorite == true)
-    }
+    fun isFavorite(): Boolean = password?.favorite ?: creditCard?.favorite ?: note?.favorite ?: false
 
-    fun getId(): UUID? {
-        return password?.id?.value ?: creditCard?.id?.value
-    }
-
-    fun getId(menuItem: DefaultMenuItem): UUID? {
-        return when(menuItem) {
-            DefaultMenuItem.PASSWORDS -> password?.id?.value
-            DefaultMenuItem.CREDIT_CARD -> creditCard?.id?.value
-            DefaultMenuItem.NOTES -> TODO()
-        }
-    }
+    fun getId(): UUID? = password?.id ?: creditCard?.id ?: note?.id
 
 }

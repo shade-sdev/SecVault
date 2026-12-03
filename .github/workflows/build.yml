@@ -1,57 +1,174 @@
 name: Build and Release SecVault
 
+# Every push to master builds and tests. If `applicationVersion` in SecVault/gradle.properties has no release yet,
+# the same run also publishes the release and then points update.json at it, so bumping the version is the only
+# manual step. Pull requests only build and test.
 on:
   push:
     branches:
-      - main  # Trigger only on pushes to the master branch
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+# Never run two releases at once; a later push waits for the earlier one to finish.
+concurrency:
+  group: secvault-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build_and_release:
-    runs-on: ubuntu-latest
+  build:
+    # SecVault authenticates with Windows (JNA / Advapi32) and ships a Windows updater, so build on Windows.
+    runs-on: windows-latest
     permissions:
       contents: write
+    env:
+      # Optional Authenticode signing: add WINDOWS_CERT_PFX_BASE64 and WINDOWS_CERT_PASSWORD repository secrets.
+      HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
 
     steps:
-      # Step 1: Checkout the repository
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags are needed to tell whether this version is already released
 
-      # Step 2: Download and set up JetBrains Runtime (JBR)
-      - name: Download JetBrains Runtime
+      - name: Read version
+        id: version
+        shell: pwsh
         run: |
-          JBR_URL="https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk-17.0.10-linux-x64-b1207.1.tar.gz"
-          wget $JBR_URL -O jbr.tar.gz
-          mkdir jbr
-          tar -xzf jbr.tar.gz -C jbr --strip-components=1
+          $line = Get-Content SecVault/gradle.properties | Where-Object { $_ -match '^\s*applicationVersion\s*=' }
+          $version = ($line -split '=', 2)[1].Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "applicationVersion '$version' must look like 1.2.3." }
 
-      - name: Set up JetBrains Runtime
-        run: echo "JAVA_HOME=${{ github.workspace }}/jbr" >> $GITHUB_ENV
+          $isMaster = '${{ github.event_name }}' -ne 'pull_request' -and '${{ github.ref }}' -eq 'refs/heads/master'
+          $released = [bool](git tag --list $version)
+          $release = $isMaster -and -not $released
 
-      # Step 3: Grant execution permissions for Gradle wrapper
-      - name: Grant execution permissions for gradlew
-        run: chmod +x ./gradlew
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "release=$($release.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if ($release) { "Releasing **$version**." >> $env:GITHUB_STEP_SUMMARY }
+          elseif ($released) { "Version $version is already released; bump ``applicationVersion`` to release again." >> $env:GITHUB_STEP_SUMMARY }
 
-      # Step 4: Build the .deb package
-      - name: Build the app and force the DEB task to run
-        run: ./gradlew packageDeb --rerun-tasks --warning-mode all
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-      # Step 5: Verify output and debug (optional)
-      - name: List output directories
-        run: ls -R build  # Confirm the .deb file location
+      - name: Set up .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
 
-      # Step 6: Compress the artifact for release
-      - name: Compress artifact
-        run: tar -czf release.tar.gz -C build/compose/binaries/main/deb .
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      # Step 7: Create a release and upload the artifact
+      - name: Run tests
+        working-directory: SecVault
+        run: ./gradlew.bat test --warning-mode all
+
+      - name: Publish SecVaultUpdater
+        working-directory: SecVaultUpdater/SecVaultUpdater
+        run: dotnet publish -c Release
+
+      - name: Build app image
+        working-directory: SecVault
+        run: ./gradlew.bat releaseAppImage --warning-mode all
+
+      - name: Sign executables
+        if: env.HAS_SIGNING_CERT == 'true'
+        shell: pwsh
+        env:
+          CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          $app = 'SecVault/build/compose/binaries/main/app/SecVault'
+          foreach ($exe in "$app/SecVault.exe", "$app/SecVaultUpdater.new.exe") {
+            if (Test-Path $exe) {
+              & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe
+              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $exe" }
+            }
+          }
+          Remove-Item $pfx
+
+      - name: Zip release
+        shell: pwsh
+        run: Compress-Archive -Path SecVault/build/compose/binaries/main/app/SecVault/* -DestinationPath SecVault.zip
+
+      # The updater refuses updates whose SHA-256 doesn't match the "Sha256" value in update.json.
+      - name: Compute SHA-256
+        id: hash
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash SecVault.zip -Algorithm SHA256).Hash
+          Set-Content -Path SecVault.zip.sha256 -Value $hash -NoNewline
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "SecVault.zip SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecVault
+          path: |
+            SecVault.zip
+            SecVault.zip.sha256
+
+      # Fail before publishing anything if update.json can't be signed, so a release is never left half done.
+      - name: Check release signing key
+        if: steps.version.outputs.release == 'true'
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_SIGNING_KEY)) {
+            throw 'Add the UPDATE_SIGNING_KEY repository secret (see README, "Releasing") so CI can sign update.json.'
+          }
+
       - name: Create GitHub Release
+        if: steps.version.outputs.release == 'true'
         uses: ncipollo/release-action@v1
         with:
-          artifacts: "release.tar.gz"
-          token: ${{ secrets.GITHUB_TOKEN }}  # GitHub token is automatically provided for workflows
-          tag: ${{ github.run_id }}  # Use the unique run ID as the tag for the release
-          name: Release Build ${{ github.run_id }}
+          artifacts: SecVault.zip,SecVault.zip.sha256
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag: ${{ steps.version.outputs.version }}
+          commit: ${{ github.sha }}
+          name: SecVault ${{ steps.version.outputs.version }}
+          generateReleaseNotes: true
           body: |
-            This release contains the latest `.deb` package for SecVault.
-            - Built using JetBrains Runtime
-            - Compatible with Linux
+            SecVault.zip SHA-256: `${{ steps.hash.outputs.sha256 }}`
+
+      # Installed copies update only once update.json points at the new release, so this runs last.
+      - name: Publish signed update.json
+        if: steps.version.outputs.release == 'true'
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA256: ${{ steps.hash.outputs.sha256 }}
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP 'update-signing-key.pem'
+          Set-Content -Path $key -Value $env:UPDATE_SIGNING_KEY -NoNewline
+          try {
+            [ordered]@{
+              Version     = $env:VERSION
+              DownloadUrl = "https://github.com/${{ github.repository }}/releases/download/$env:VERSION/SecVault.zip"
+              Sha256      = $env:SHA256
+            } | ConvertTo-Json | Set-Content update.json -Encoding utf8NoBOM
+            ./scripts/sign-update.ps1 -UpdateJson update.json -KeyPath $key
+          } finally {
+            Remove-Item $key -ErrorAction SilentlyContinue
+          }
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add update.json
+          git commit -m "Release $env:VERSION: update update.json"
+          # master may have moved on while this run was building.
+          git pull --rebase origin master
+          git push origin HEAD:master
+          if ($LASTEXITCODE -ne 0) { throw 'Could not push update.json.' }
+          "Installed copies will now update to **$env:VERSION**." >> $env:GITHUB_STEP_SUMMARY

@@ -3,17 +3,14 @@ package core.external.google
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.DriveScopes
-import com.google.api.services.people.v1.PeopleService
-import com.google.api.services.people.v1.model.Person
-import com.google.auth.http.HttpCredentialsAdapter
 import com.google.auth.oauth2.GoogleCredentials
 import core.models.Result
 import core.security.SecurityContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.sqlite.util.Logger
-import org.sqlite.util.LoggerFactory
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import repository.google.GoogleDriveConfig
 import repository.google.GoogleDriveConfigRepository
 
@@ -41,10 +38,8 @@ class GoogleAuthManager(
          * List of scopes required for Google authentication.
          */
         val SCOPES = listOf(
-            DriveScopes.DRIVE_FILE,
-            DriveScopes.DRIVE,
-            PeopleScopes.PEOPLE_PROFILE,
-            PeopleScopes.PEOPLE_EMAIL
+            // Only files this app (the service account) created: the backup folder and its backups.
+            DriveScopes.DRIVE_FILE
         )
 
     }
@@ -73,7 +68,6 @@ class GoogleAuthManager(
 
                     if (credential != null) {
                         SecurityContext.setGoogleCredential(credential)
-                        SecurityContext.setGooglePerson(getUserInfo(credential))
                         AuthState.Authorized(credential)
                     } else {
                         AuthState.Failed("Authentication error: Failed to obtain credentials")
@@ -85,34 +79,6 @@ class GoogleAuthManager(
         } catch (e: Exception) {
             logger.error(e.message, e)
             AuthState.Failed("Authentication error: ${e.message}")
-        }
-    }
-
-    /**
-     * Retrieves user information from Google People API.
-     *
-     * @param credential The credential used for authentication.
-     * @return The user information as a Person object, or null if an error occurs.
-     */
-    private suspend fun getUserInfo(credential: GoogleCredentials): Person? = withContext(dispatcher) {
-        try {
-            val peopleService = PeopleService.Builder(
-                GoogleNetHttpTransport.newTrustedTransport(),
-                GsonFactory.getDefaultInstance(),
-                HttpCredentialsAdapter(credential)
-            )
-                .setApplicationName("Drive Upload Desktop")
-                .build()
-
-            val profile = peopleService.people()
-                .get("people/me")
-                .setPersonFields("names,emailAddresses")
-                .execute()
-
-            profile
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
         }
     }
 

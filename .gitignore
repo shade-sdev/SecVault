@@ -38,10 +38,11 @@ bin/
 .DS_Store
 .idea/
 .run/
-gradle/
 .kotlin/
-gradlew
-gradlew.bat
 secvault.db
 *.db
 **/obj/
+*.DotSettings.user
+*.db-wal
+*.db-shm
+*.db-journal

@@ -2,339 +2,170 @@ package ui.components.forms.passwordmgnt
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.StickyNote2
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.screen.Screen
+import cafe.adriel.voyager.koin.koinScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
-import com.mohamedrejeb.richeditor.model.RichTextState
-import com.mohamedrejeb.richeditor.model.rememberRichTextState
-import com.mohamedrejeb.richeditor.ui.material3.RichTextEditor
-import di.rememberLogger
-import ui.screens.SecVaultScreen
-import ui.theme.primary
-import ui.theme.secondary
-import ui.theme.tertiary
+import com.dokar.sonner.ToastType
+import com.dokar.sonner.Toaster
+import com.dokar.sonner.rememberToasterState
+import ui.components.design.rememberSvRichTextState
+import com.mohamedrejeb.richeditor.ui.BasicRichTextEditor
+import core.models.FormType
+import core.models.UiState
+import core.models.view.NoteView
+import kotlinx.coroutines.delay
+import ui.components.design.SvIconButton
+import ui.components.design.SvTextField
+import ui.components.forms.EditorScaffold
+import ui.components.forms.EditorSection
+import ui.theme.*
+import viewmodel.PasswordMgntScreenModel
+import kotlin.time.Duration.Companion.seconds
 
-class NoteForm : Screen {
+class NoteForm(note: NoteView?, formType: FormType) : Screen {
+
+    private val _note = note
+    private val _formType = formType
+
+    companion object {
+        /** Excel cells hold at most 32,767 characters; notes must fit in a backup cell. */
+        const val MAX_NOTE_LENGTH = 30_000
+    }
 
     @Composable
     override fun Content() {
-
-        val state = rememberRichTextState()
+        val screenModel = koinScreenModel<PasswordMgntScreenModel>()
+        val saveState by screenModel.passwordState.collectAsState()
         val navigator = LocalNavigator.current
-        val titleSize = MaterialTheme.typography.displaySmall.fontSize
-        val subtitleSize = MaterialTheme.typography.titleLarge.fontSize
-        val logger = rememberLogger(NoteForm::class.java)
+        val toaster = rememberToasterState()
+        val state = rememberSvRichTextState()
+        val titleFocus = remember { FocusRequester() }
+        val creating = _formType == FormType.CREATION
 
-        var test: Boolean by remember { mutableStateOf(true) }
+        var title by remember { mutableStateOf(_note?.title.orEmpty()) }
+        var titleError by remember { mutableStateOf<String?>(null) }
+        var bodyError by remember { mutableStateOf<String?>(null) }
+        var initialBody by remember { mutableStateOf<String?>(null) }
 
-        Column(
-            modifier = Modifier.fillMaxSize()
-                .background(secondary)
-        )
-        {
+        LaunchedEffect(Unit) {
+            _note?.let { state.setMarkdown(it.content) }
+            initialBody = state.toMarkdown()
+            if (creating) runCatching { titleFocus.requestFocus() }
+        }
 
-            Row(
-                modifier = Modifier.weight(1f)
-                    .fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Header(
-                    creditCardButtonShown = true,
-                    notesButtonShown = false,
-                    ""
-                )
+        val dirty = title != _note?.title.orEmpty() || (initialBody != null && state.toMarkdown() != initialBody)
+
+        fun save() {
+            val content = state.toMarkdown()
+            titleError = if (title.isBlank()) "Title is required" else null
+            bodyError = if (content.length > MAX_NOTE_LENGTH) "Too long: ${content.length} of $MAX_NOTE_LENGTH characters" else null
+            if (titleError == null && bodyError == null) {
+                screenModel.saveNote(_note?.id, title, content, _formType)
             }
+        }
 
-            Row(
-                modifier = Modifier.weight(7.5f)
-                    .background(primary)
-                    .fillMaxSize(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        EditorScaffold(
+            title = if (creating) "New note" else "Edit note",
+            subtitle = if (creating) "Saved encrypted in your vault" else _note?.title.orEmpty(),
+            icon = Icons.AutoMirrored.Filled.StickyNote2,
+            saving = saveState is UiState.Loading,
+            dirty = dirty,
+            onSave = ::save,
+            onClose = { navigator?.pop() }
+        ) {
+            SvTextField(
+                value = title,
+                onValueChange = { title = it; titleError = null },
+                label = "Title",
+                leadingIcon = Icons.Default.Title,
+                placeholder = "e.g. Wi-Fi at home",
+                required = true,
+                error = titleError,
+                focusRequester = titleFocus,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-                Button(onClick = {
-                    test = !test
-                    logger.info(test.toString())
-                }) {
-                    Text(text = "wdwd")
+            EditorSection("Note") {
+                // Formatting toolbar: only styles that survive the Markdown round trip.
+                Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+                    val span = state.currentSpanStyle
+                    FormatButton(Icons.Default.FormatBold, "Bold", span.fontWeight == FontWeight.Bold) {
+                        state.toggleSpanStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                    }
+                    FormatButton(Icons.Default.FormatItalic, "Italic", span.fontStyle == FontStyle.Italic) {
+                        state.toggleSpanStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                    }
+                    FormatButton(Icons.Default.FormatStrikethrough, "Strikethrough", span.textDecoration?.contains(TextDecoration.LineThrough) == true) {
+                        state.toggleSpanStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
+                    }
+                    FormatButton(Icons.Default.Code, "Code", state.isCodeSpan) { state.toggleCodeSpan() }
+                    Spacer(Modifier.width(SvSpace.sm))
+                    FormatButton(Icons.AutoMirrored.Filled.FormatListBulleted, "Bulleted list", state.isUnorderedList) { state.toggleUnorderedList() }
+                    FormatButton(Icons.Default.FormatListNumbered, "Numbered list", state.isOrderedList) { state.toggleOrderedList() }
                 }
 
-                if (test) {
-                    EditorControls(
-                        modifier = Modifier.weight(2f),
+                CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
+                    BasicRichTextEditor(
                         state = state,
-                        onBoldClick = {
-                            state.toggleSpanStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                        },
-                        onItalicClick = {
-                            state.toggleSpanStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                        },
-                        onUnderlineClick = {
-                            state.toggleSpanStyle(SpanStyle(textDecoration = TextDecoration.Underline))
-                        },
-                        onTitleClick = {
-                            state.toggleSpanStyle(SpanStyle(fontSize = titleSize))
-                        },
-                        onSubtitleClick = {
-                            state.toggleSpanStyle(SpanStyle(fontSize = subtitleSize))
-                        },
-                        onTextColorClick = {
-                            state.toggleSpanStyle(SpanStyle(color = Color.Red))
-                        },
-                        onStartAlignClick = {
-                            state.toggleParagraphStyle(ParagraphStyle(textAlign = TextAlign.Start))
-                        },
-                        onEndAlignClick = {
-                            state.toggleParagraphStyle(ParagraphStyle(textAlign = TextAlign.End))
-                        },
-                        onCenterAlignClick = {
-                            state.toggleParagraphStyle(ParagraphStyle(textAlign = TextAlign.Center))
-                        },
-                        onExportClick = {
-                            logger.info("Editor {}", state.toMarkdown())
-                        }
-                    )
-                } else {
-
-
-                    RichTextEditor(
+                        textStyle = SvType.body.copy(color = SvColors.textPrimary),
+                        cursorBrush = SolidColor(SvColors.accent),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(8f),
-                        state = state,
+                            .heightIn(min = 260.dp)
+                            .clip(SvShapes.md)
+                            .background(SvColors.elevated)
+                            .border(1.dp, if (bodyError != null) SvColors.danger else SvColors.border, SvShapes.md)
+                            .padding(SvSpace.md)
                     )
                 }
+                bodyError?.let { Text(it, style = SvType.caption.copy(color = SvColors.danger)) }
+            }
+        }
+
+        Toaster(state = toaster, alignment = Alignment.BottomEnd, darkTheme = true, showCloseButton = true, richColors = true)
+
+        when (val current = saveState) {
+            is UiState.Success -> LaunchedEffect(current) {
+                toaster.show(if (creating) "Note added" else "Note updated", type = ToastType.Success, duration = 2.seconds)
+                delay(400)
+                navigator?.pop()
             }
 
-            Row(
-                modifier = Modifier.weight(1.5f)
-                    .fillMaxSize()
-                    .background(tertiary),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally)
-            ) {
-                Footer(
-                    { },
-                    { navigator?.popUntil { screen: Screen -> screen.key == SecVaultScreen().key } }
-                )
+            is UiState.Error -> LaunchedEffect(current) {
+                toaster.show(current.message, type = ToastType.Error, duration = 5.seconds)
+                screenModel.clearError()
             }
 
+            else -> {}
         }
     }
 
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EditorControls(
-    modifier: Modifier = Modifier,
-    state: RichTextState,
-    onBoldClick: () -> Unit,
-    onItalicClick: () -> Unit,
-    onUnderlineClick: () -> Unit,
-    onTitleClick: () -> Unit,
-    onSubtitleClick: () -> Unit,
-    onTextColorClick: () -> Unit,
-    onStartAlignClick: () -> Unit,
-    onEndAlignClick: () -> Unit,
-    onCenterAlignClick: () -> Unit,
-    onExportClick: () -> Unit,
-) {
-    var boldSelected by rememberSaveable { mutableStateOf(false) }
-    var italicSelected by rememberSaveable { mutableStateOf(false) }
-    var underlineSelected by rememberSaveable { mutableStateOf(false) }
-    var titleSelected by rememberSaveable { mutableStateOf(false) }
-    var subtitleSelected by rememberSaveable { mutableStateOf(false) }
-    var textColorSelected by rememberSaveable { mutableStateOf(false) }
-    var linkSelected by rememberSaveable { mutableStateOf(false) }
-    var alignmentSelected by rememberSaveable { mutableIntStateOf(0) }
-
-    var showLinkDialog by remember { mutableStateOf(false) }
-
-    FlowRow(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(all = 10.dp)
-            .padding(bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        ControlWrapper(
-            selected = boldSelected,
-            onChangeClick = { boldSelected = it },
-            onClick = onBoldClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.FormatBold,
-                contentDescription = "Bold Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = italicSelected,
-            onChangeClick = { italicSelected = it },
-            onClick = onItalicClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.FormatItalic,
-                contentDescription = "Italic Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = underlineSelected,
-            onChangeClick = { underlineSelected = it },
-            onClick = onUnderlineClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.FormatUnderlined,
-                contentDescription = "Underline Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = titleSelected,
-            onChangeClick = { titleSelected = it },
-            onClick = onTitleClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.Title,
-                contentDescription = "Title Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = subtitleSelected,
-            onChangeClick = { subtitleSelected = it },
-            onClick = onSubtitleClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.FormatSize,
-                contentDescription = "Subtitle Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = textColorSelected,
-            onChangeClick = { textColorSelected = it },
-            onClick = onTextColorClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.FormatColorText,
-                contentDescription = "Text Color Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = linkSelected,
-            onChangeClick = { linkSelected = it },
-            onClick = { showLinkDialog = true }
-        ) {
-            Icon(
-                imageVector = Icons.Default.AddLink,
-                contentDescription = "Link Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = alignmentSelected == 0,
-            onChangeClick = { alignmentSelected = 0 },
-            onClick = onStartAlignClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.SwipeLeft,
-                contentDescription = "Start Align Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = alignmentSelected == 1,
-            onChangeClick = { alignmentSelected = 1 },
-            onClick = onCenterAlignClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.FormatAlignCenter,
-                contentDescription = "Center Align Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = alignmentSelected == 2,
-            onChangeClick = { alignmentSelected = 2 },
-            onClick = onEndAlignClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.SwipeRight,
-                contentDescription = "End Align Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-        ControlWrapper(
-            selected = true,
-            selectedColor = MaterialTheme.colorScheme.tertiary,
-            onChangeClick = { },
-            onClick = onExportClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.Save,
-                contentDescription = "Export Control",
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-    }
-}
-
-@Composable
-fun ControlWrapper(
-    selected: Boolean,
-    selectedColor: Color = MaterialTheme.colorScheme.primary,
-    unselectedColor: Color = MaterialTheme.colorScheme.inversePrimary,
-    onChangeClick: (Boolean) -> Unit,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit
-) {
+private fun FormatButton(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(size = 6.dp))
-            .clickable {
-                onClick()
-                onChangeClick(!selected)
-            }
-            .background(
-                if (selected) selectedColor
-                else unselectedColor
-            )
-            .border(
-                width = 1.dp,
-                color = Color.LightGray,
-                shape = RoundedCornerShape(size = 6.dp)
-            )
-            .padding(all = 8.dp),
-        contentAlignment = Alignment.Center
+        Modifier.clip(SvShapes.sm).background(if (active) SvColors.accentContainer else SvColors.elevated.copy(alpha = 0f))
     ) {
-        content()
+        SvIconButton(icon, label, onClick = onClick, tint = if (active) SvColors.accent else SvColors.textSecondary, size = 32)
     }
 }

@@ -1,20 +1,148 @@
 package ui.components
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cafe.adriel.voyager.navigator.Navigator
+import core.form.validation.FormValidator
+import core.form.FormFieldName
 import core.models.UiState
 import repository.user.User
-import ui.components.forms.authentication.ForgotPasswordForm
-import ui.components.forms.authentication.LoginForm
-import ui.components.forms.authentication.RegisterForm
-import ui.screens.ForgotPasswordScreen
+import ui.components.design.SvButton
+import ui.components.design.SvTextField
 import ui.screens.LoginScreen
 import ui.screens.RegisterScreen
+import ui.theme.SvColors
+import ui.theme.SvSpace
+import ui.theme.SvType
 import ui.validators.*
-import viewmodel.ForgotPasswordScreenModel
 import viewmodel.LoginScreenModel
 import viewmodel.RegisterScreenModel
+
+/**
+ * Two-column layout for sign-in screens: brand panel on the left, form on the right.
+ */
+@Composable
+fun AuthLayout(content: @Composable ColumnScope.() -> Unit) {
+    Row(Modifier.fillMaxSize().background(SvColors.background)) {
+        Column(
+            modifier = Modifier
+                .weight(0.95f)
+                .fillMaxHeight()
+                .background(SvColors.sidebar)
+                .padding(SvSpace.xxxl),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.md)) {
+                Icon(painterResource("assets/icon.png"), null, tint = Color.Unspecified, modifier = Modifier.size(36.dp))
+                Text("SecVault", style = SvType.brand.copy(color = SvColors.textPrimary, fontSize = 22.sp))
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(SvSpace.xl)) {
+                Text(
+                    "Your passwords, cards and notes, encrypted on this PC.",
+                    style = SvType.display.copy(color = SvColors.textPrimary, fontSize = 30.sp, lineHeight = 38.sp),
+                    modifier = Modifier.widthIn(max = 420.dp)
+                )
+                Feature(Icons.Default.Shield, "Windows sign-in", "Unlock with the account you already use.")
+                Feature(Icons.Default.Lock, "End-to-end encrypted", "AES-256 with a key only your master password opens.")
+                Feature(Icons.Default.CloudDone, "Encrypted backups", "One password-protected file in your Google Drive.")
+            }
+
+            Text("Nothing leaves this device unencrypted.", style = SvType.caption.copy(color = SvColors.textMuted))
+        }
+
+        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier.width(380.dp),
+                verticalArrangement = Arrangement.spacedBy(SvSpace.lg),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+private fun Feature(icon: ImageVector, title: String, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.md)) {
+        Box(
+            Modifier.size(36.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .background(SvColors.elevated),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, tint = SvColors.highlight, modifier = Modifier.size(20.dp)) }
+        Column {
+            Text(title, style = SvType.title.copy(color = SvColors.textPrimary, fontSize = 15.sp))
+            Text(text, style = SvType.bodySmall.copy(color = SvColors.textSecondary))
+        }
+    }
+}
+
+@Composable
+private fun AuthHeader(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(SvSpace.xs)) {
+        Text(title, style = SvType.headline.copy(color = SvColors.textPrimary, fontSize = 24.sp))
+        Text(subtitle, style = SvType.bodySmall.copy(color = SvColors.textSecondary))
+    }
+}
+
+@Composable
+private fun AuthFooterLink(prefix: String, link: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        Text("$prefix ", style = SvType.bodySmall.copy(color = SvColors.textMuted))
+        Text(
+            link,
+            style = SvType.bodySmall.copy(color = SvColors.link),
+            modifier = Modifier.clickable(onClick = onClick).pointerHoverIcon(PointerIcon.Hand)
+        )
+    }
+}
+
+/** Text field bound to a [FormValidator] field: re-validates as you type once an error is showing. */
+@Composable
+private fun ValidatedField(
+    validator: FormValidator,
+    name: FormFieldName,
+    label: String,
+    icon: ImageVector,
+    isPassword: Boolean = false,
+    helper: String? = null,
+    focusRequester: FocusRequester? = null,
+    onSubmit: (() -> Unit)? = null,
+) {
+    val field = validator.getField(name) ?: return
+    SvTextField(
+        value = field.value.value,
+        onValueChange = {
+            field.value.value = it
+            if (field.error.value != null) validator.validateField(name)
+        },
+        label = label,
+        leadingIcon = icon,
+        isPassword = isPassword,
+        error = field.error.value,
+        helper = helper,
+        focusRequester = focusRequester,
+        onSubmit = onSubmit,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
 
 @Composable
 fun LoginScreenContent(
@@ -22,94 +150,80 @@ fun LoginScreenContent(
     navigator: Navigator?,
     loginState: UiState<User>
 ) {
-
     val formValidator = remember { loginFormValidator() }
+    val passwordFocus = remember { FocusRequester() }
 
-    val username = formValidator.getField(LoginFormFieldName.USERNAME)
-    val password = formValidator.getField(LoginFormFieldName.PASSWORD)
-    val masterPassword = formValidator.getField(LoginFormFieldName.MASTER_PASSWORD)
+    fun submit() {
+        formValidator.validateAllFields()
+        if (formValidator.isValid()) {
+            screenModel.login(
+                formValidator.getField(LoginFormFieldName.USERNAME)!!.value.value,
+                formValidator.getField(LoginFormFieldName.PASSWORD)!!.value.value,
+                formValidator.getField(LoginFormFieldName.MASTER_PASSWORD)!!.value.value,
+            )
+        }
+    }
 
-    LoginForm(
-        username = username,
-        password = password,
-        masterPassword = masterPassword,
-        formValidator = formValidator,
-        loginState = loginState,
-        onLoginClick = {
-            formValidator.validateAllFields()
-            if (formValidator.isValid()) {
-                screenModel.login(
-                    username!!.value.value,
-                    password!!.value.value,
-                    masterPassword!!.value.value,
-                )
-            }
-        },
-        onForgotPasswordClick = { navigator?.push(ForgotPasswordScreen()) },
-        onRegisterClick = {
+    // The username is pre-filled, so start in the password field.
+    LaunchedEffect(Unit) { runCatching { passwordFocus.requestFocus() } }
+
+    AuthLayout {
+        AuthHeader("Welcome back", "Sign in with your Windows account, then unlock your vault.")
+        ValidatedField(formValidator, LoginFormFieldName.USERNAME, "Windows username", Icons.Default.Person,
+            helper = "user, DOMAIN\\user or you@outlook.com", onSubmit = ::submit)
+        ValidatedField(formValidator, LoginFormFieldName.PASSWORD, "Windows password", Icons.Default.Key,
+            isPassword = true, focusRequester = passwordFocus, onSubmit = ::submit)
+        ValidatedField(formValidator, LoginFormFieldName.MASTER_PASSWORD, "Master password", Icons.Default.Lock,
+            isPassword = true, helper = "Encrypts your vault. It is never stored.", onSubmit = ::submit)
+        SvButton(
+            text = "Unlock vault",
+            icon = Icons.Default.LockOpen,
+            onClick = ::submit,
+            loading = loginState is UiState.Loading,
+            modifier = Modifier.fillMaxWidth().height(44.dp)
+        )
+        AuthFooterLink("New here?", "Create an account") {
             if (navigator?.canPop == true) navigator.pop() else navigator?.push(RegisterScreen())
         }
-    )
+    }
 }
 
 @Composable
 fun RegisterScreenContent(
     registerScreenModel: RegisterScreenModel,
-    navigator: Navigator?
+    navigator: Navigator?,
+    registerState: UiState<*> = UiState.Idle
 ) {
     val formValidator = remember { registerFormValidator() }
 
-    val username = formValidator.getField(RegisterFieldName.USERNAME)
-    val email = formValidator.getField(RegisterFieldName.EMAIL)
-    val password = formValidator.getField(RegisterFieldName.PASSWORD)
-
-    RegisterForm(
-        username = username,
-        email = email,
-        password = password,
-        formValidator = formValidator,
-        onRegisterClick = {
-            registerFormValidator().validateAllFields()
-            if (formValidator.isValid()) {
-                registerScreenModel.register(
-                    username!!.value.value,
-                    email!!.value.value,
-                    password!!.value.value
-                )
-            }
-        },
-        onLoginClick = { if (navigator?.canPop == true) navigator.pop() else navigator?.push(LoginScreen()) },
-    )
-}
-
-@Composable
-fun ForgotPasswordScreenContent(
-    forgotPasswordScreenModel: ForgotPasswordScreenModel,
-    navigator: Navigator?
-) {
-    val formValidator = remember {
-        forgotPasswordFormValidator()
+    fun submit() {
+        formValidator.validateAllFields()
+        if (formValidator.isValid()) {
+            registerScreenModel.register(
+                formValidator.getField(RegisterFieldName.USERNAME)!!.value.value,
+                formValidator.getField(RegisterFieldName.EMAIL)!!.value.value,
+                formValidator.getField(RegisterFieldName.PASSWORD)!!.value.value
+            )
+        }
     }
 
-    val email = formValidator.getField(ForgotPasswordFieldName.EMAIL)
-    val newPassword = formValidator.getField(ForgotPasswordFieldName.NEW_PASSWORD)
-    val otp = formValidator.getField(ForgotPasswordFieldName.ONE_TIME_PASSWORD)
-
-    ForgotPasswordForm(
-        email = email,
-        newPassword = newPassword,
-        otp = otp,
-        formValidator = formValidator,
-        onLoginClick = { if (navigator?.canPop == true) navigator.pop() else navigator?.push(LoginScreen()) },
-        onResetClick = {
-            formValidator.validateAllFields()
-            if (formValidator.isValid()) {
-                forgotPasswordScreenModel.resetPassword(
-                    email!!.value.value,
-                    newPassword!!.value.value,
-                    otp!!.value.value,
-                )
-            }
+    AuthLayout {
+        AuthHeader("Create your vault", "Link SecVault to your Windows account. You'll set a master password when you first sign in.")
+        ValidatedField(formValidator, RegisterFieldName.USERNAME, "Windows username", Icons.Default.Person,
+            helper = "user, DOMAIN\\user or you@outlook.com", onSubmit = ::submit)
+        ValidatedField(formValidator, RegisterFieldName.EMAIL, "Email", Icons.Default.Email,
+            helper = "Backups are shared with this address.", onSubmit = ::submit)
+        ValidatedField(formValidator, RegisterFieldName.PASSWORD, "Windows password", Icons.Default.Key,
+            isPassword = true, helper = "Checked with Windows; SecVault doesn't store it.", onSubmit = ::submit)
+        SvButton(
+            text = "Create account",
+            icon = Icons.Default.PersonAdd,
+            onClick = ::submit,
+            loading = registerState is UiState.Loading,
+            modifier = Modifier.fillMaxWidth().height(44.dp)
+        )
+        AuthFooterLink("Already registered?", "Sign in") {
+            if (navigator?.canPop == true) navigator.pop() else navigator?.push(LoginScreen())
         }
-    )
+    }
 }

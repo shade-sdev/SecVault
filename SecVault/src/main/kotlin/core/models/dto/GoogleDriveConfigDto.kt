@@ -10,6 +10,8 @@ data class GoogleDriveConfigDto(
     val folderId: String? = null,
     val lastBackupId: String? = null,
     val lastBackupDate: LocalDateTime? = null,
+    val shareEmail: String? = null,
+    val lastBackupHash: String? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

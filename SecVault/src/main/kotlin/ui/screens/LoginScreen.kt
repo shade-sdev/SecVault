@@ -12,13 +12,14 @@ import com.dokar.sonner.ToastType
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
 import core.models.UiState
-import ui.components.LoadingScreen
 import ui.components.LoginScreenContent
-import ui.theme.tertiary
 import viewmodel.LoginScreenModel
 import kotlin.time.Duration.Companion.seconds
 
-class LoginScreen : Screen {
+/**
+ * @param message Optional message shown once when the screen opens (for example after registering).
+ */
+class LoginScreen(private val message: String? = null) : Screen {
 
     @Composable
     override fun Content() {
@@ -38,8 +39,12 @@ class LoginScreen : Screen {
 
         LoginScreenContent(screenModel, navigator, loginState)
 
+        LaunchedEffect(Unit) {
+            message?.let { toaster.show(message = it, type = ToastType.Success, duration = 6.seconds) }
+        }
+
         when (val state = loginState) {
-            is UiState.Loading -> LoadingScreen(backgroundColor = tertiary.copy(alpha = 0.8f))
+            is UiState.Loading -> {} // The Unlock button shows progress.
             is UiState.Success -> {
                 LaunchedEffect(state) {
                     navigator?.push(LoginSplashScreen())

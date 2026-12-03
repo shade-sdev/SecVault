@@ -7,8 +7,3 @@ database:
   isAutoCommit: ${AUTO_COMMIT}
   isReadOnly: ${IS_READ_ONLY}
   transactionIsolation: ${TRANSACTION_ISOLATION}
-
-jwt:
-  issuer: ${JWT_ISSUER}
-  expiration: ${JWT_EXPIRATION}
-  secret: ${JWT_SECRET}

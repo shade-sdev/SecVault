@@ -16,6 +16,8 @@ object GoogleDriveConfigTable : IdTable<UUID>(name = "google_drive_config") {
     val folderId = text("folder_id").nullable()
     val lastBackupId = text("last_backup_id").nullable()
     val lastBackupDate = datetime("last_backup_date").nullable()
+    val shareEmail = text("share_email").nullable()
+    val lastBackupHash = text("last_backup_hash").nullable()
 }
 
 class GoogleDriveConfig(id: EntityID<UUID>) : Entity<UUID>(id) {
@@ -27,4 +29,6 @@ class GoogleDriveConfig(id: EntityID<UUID>) : Entity<UUID>(id) {
     var folderId by GoogleDriveConfigTable.folderId
     var lastBackupId by GoogleDriveConfigTable.lastBackupId
     var lastBackupDate by GoogleDriveConfigTable.lastBackupDate
+    var shareEmail by GoogleDriveConfigTable.shareEmail
+    var lastBackupHash by GoogleDriveConfigTable.lastBackupHash
 }

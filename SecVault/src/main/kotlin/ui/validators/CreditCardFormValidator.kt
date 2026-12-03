@@ -5,10 +5,10 @@ import core.form.FormField
 import core.form.FormFieldName
 import core.form.validation.*
 import core.models.dto.CreditCardDto
-import repository.creditcard.CreditCard
+import core.models.view.CreditCardView
 import repository.user.User
 
-fun creditCardFormValidator(creditCard: CreditCard?, decrypt: (String) -> String): FormValidator {
+fun creditCardFormValidator(creditCard: CreditCardView?): FormValidator {
     return FormValidator()
             .addField(
                 CreditCardFormFieldName.CARD_NAME, FormField(
@@ -19,28 +19,27 @@ fun creditCardFormValidator(creditCard: CreditCard?, decrypt: (String) -> String
             .addField(
                 CreditCardFormFieldName.CARD_OWNER, FormField(
                     validator = Validator().addRule(notNullRule(CreditCardFormFieldName.CARD_OWNER.fieldName)),
-                    value = mutableStateOf(creditCard?.owner?.id?.value?.toString() ?: "")
+                    value = mutableStateOf(creditCard?.ownerId?.toString() ?: "")
                 )
             )
             .addField(
                 CreditCardFormFieldName.CARD_NUMBER, FormField(
-                    validator = Validator().addRule(creditCardRule)
-                            .addRule(notNullRule(CreditCardFormFieldName.CARD_NUMBER.fieldName)),
+                    validator = Validator().addRule(notNullRule(CreditCardFormFieldName.CARD_NUMBER.fieldName))
+                            .addRule(creditCardRule),
                     value = mutableStateOf(creditCard?.number ?: "")
                 )
             )
             .addField(
                 CreditCardFormFieldName.CARD_PIN, FormField(
-                    validator = Validator().addRule(creditCardPinRule)
-                            .addRule(notNullRule(CreditCardFormFieldName.CARD_PIN.fieldName)),
-                    value = mutableStateOf(creditCard?.pin?.let { decrypt(it) } ?: "")
+                    validator = Validator().addRule(creditCardPinRule),
+                    value = mutableStateOf(creditCard?.pin ?: "")
                 )
             )
             .addField(
                 CreditCardFormFieldName.CARD_CVC, FormField(
-                    validator = Validator().addRule(creditCardPinRule)
-                            .addRule(notNullRule(CreditCardFormFieldName.CARD_CVC.fieldName)),
-                    value = mutableStateOf(creditCard?.cvc?.let { decrypt(it) } ?: "")
+                    validator = Validator().addRule(notNullRule(CreditCardFormFieldName.CARD_CVC.fieldName))
+                            .addRule(creditCardCvcRule),
+                    value = mutableStateOf(creditCard?.cvc ?: "")
                 )
             )
             .addField(
@@ -63,20 +62,20 @@ fun toCreditCardDto(formValidator: FormValidator, user: User, owner: User): Cred
         user,
         formValidator.getField(CreditCardFormFieldName.CARD_NAME)?.value?.value!!,
         owner,
-        formValidator.getField(CreditCardFormFieldName.CARD_NUMBER)?.value?.value!!,
+        formValidator.getField(CreditCardFormFieldName.CARD_NUMBER)?.value?.value!!.filter(Char::isDigit),
         formValidator.getField(CreditCardFormFieldName.CARD_CVC)?.value?.value!!,
-        formValidator.getField(CreditCardFormFieldName.CARD_PIN)?.value?.value!!,
+        formValidator.getField(CreditCardFormFieldName.CARD_PIN)?.value?.value?.takeIf { it.isNotEmpty() },
         formValidator.getField(CreditCardFormFieldName.CARD_EXPIRY)?.value?.value!!,
         formValidator.getField(CreditCardFormFieldName.CARD_NOTES)?.value?.value,
     )
 }
 
 enum class CreditCardFormFieldName(val fieldName: String) : FormFieldName {
-    CARD_NAME("Bank Name"),
+    CARD_NAME("Card name"),
     CARD_OWNER("Card Owner"),
     CARD_NUMBER("Card number"),
-    CARD_PIN("Pin"),
-    CARD_CVC("Cvc"),
+    CARD_PIN("PIN"),
+    CARD_CVC("CVC"),
     CARD_EXPIRY("Expiry Date"),
     CARD_NOTES("Notes")
 }

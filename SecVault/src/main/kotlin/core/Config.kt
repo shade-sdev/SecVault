@@ -4,19 +4,15 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.KotlinModule
 import core.configs.DatabaseConfig
-import core.configs.JwtConfig
-import java.io.File
 import java.nio.file.Files
 
 /**
  * Data class representing the configuration settings for the application.
  *
  * @property database The database configuration settings.
- * @property jwt The JWT configuration settings.
  */
 data class Config(
-    val database: DatabaseConfig,
-    val jwt: JwtConfig
+    val database: DatabaseConfig
 )
 
 /**
@@ -45,7 +41,7 @@ fun loadConfigs(): Config {
         }
 
         "prod" -> {
-            val profileFile = File("application-prod.yaml")
+            val profileFile = AppPaths.resolve("application-prod.yaml")
             if (profileFile.exists()) {
                 Files.readString(profileFile.toPath())
             } else {

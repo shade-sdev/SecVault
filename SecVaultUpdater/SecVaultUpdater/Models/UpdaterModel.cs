@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 
@@ -13,10 +15,11 @@ public static class UpdaterModel
     public const string UpdateJsonUrl =
         "https://raw.githubusercontent.com/shade-sdev/SecVault/refs/heads/master/update.json";
 
+    private static readonly HttpClient Client = new();
+
     public static async Task<VersionInfo> GetUpdateInfo(string url)
     {
-        var client = new HttpClient();
-        var json   = await client.GetStringAsync(url);
+        var json   = await Client.GetStringAsync(url);
         return JsonConvert.DeserializeObject<VersionInfo>(json) ??
                throw new InvalidOperationException();
     }
@@ -25,7 +28,11 @@ public static class UpdaterModel
                                                string      destinationFolder,
                                                Action<int> progressCallback)
     {
-        var client      = new HttpClient();
+        if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new InvalidOperationException("Refusing to download an update over a non-HTTPS URL.");
+        }
+
         var zipFilePath = Path.Combine(destinationFolder, "update.zip");
 
         if (File.Exists(zipFilePath))
@@ -47,7 +54,7 @@ public static class UpdaterModel
 
         try
         {
-            var response = await client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead);
+            using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
             response.EnsureSuccessStatusCode();
 
             var totalBytes = response.Content.Headers.ContentLength ?? 0;
@@ -80,9 +87,106 @@ public static class UpdaterModel
         }
     }
 
+    /// <summary>
+    /// Checks the downloaded zip against the SHA-256 published in update.json.
+    /// </summary>
+    /// <summary>
+    /// Public half of the release signing key (ECDSA P-256). scripts/sign-update.ps1 signs update.json with the
+    /// private half, which is kept off GitHub, so a changed update.json or release is rejected.
+    /// </summary>
+    private const string UpdateSigningPublicKey = """
+        -----BEGIN PUBLIC KEY-----
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAT/8wi6pDzB2VmK2C9TCdnAnWNYC
+        8nXs//UeWI/1334RBrMu1xhnkrbt7ZSoNQn1g96/xyGd+sAwVs1pKu6+JA==
+        -----END PUBLIC KEY-----
+        """;
+
+    /// <summary>
+    /// Checks the update.json signature over "Version\nDownloadUrl\nSha256".
+    /// </summary>
+    public static void VerifySignature(VersionInfo info)
+    {
+        if (string.IsNullOrWhiteSpace(info.Signature) || string.IsNullOrWhiteSpace(info.Sha256))
+        {
+            throw new InvalidOperationException("The update is not signed, so it was not installed.");
+        }
+
+        var payload = Encoding.UTF8.GetBytes($"{info.Version}\n{info.DownloadUrl}\n{info.Sha256}");
+        byte[] signature;
+        try
+        {
+            signature = Convert.FromBase64String(info.Signature);
+        }
+        catch (FormatException)
+        {
+            throw new InvalidOperationException("The update signature is malformed, so it was not installed.");
+        }
+
+        using var ecdsa = ECDsa.Create();
+        ecdsa.ImportFromPem(UpdateSigningPublicKey);
+        if (!ecdsa.VerifyData(payload, signature, HashAlgorithmName.SHA256))
+        {
+            throw new InvalidOperationException("The update signature is invalid, so it was not installed.");
+        }
+    }
+
+    public static void VerifyChecksum(string zipFilePath, string? expectedSha256)
+    {
+        if (string.IsNullOrWhiteSpace(expectedSha256))
+        {
+            throw new InvalidOperationException("The update has no SHA-256 checksum, so it was not installed.");
+        }
+
+        using var stream = File.OpenRead(zipFilePath);
+        var actual = Convert.ToHexString(SHA256.HashData(stream));
+
+        if (!string.Equals(actual, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("The downloaded update does not match its checksum, so it was not installed.");
+        }
+    }
+
     public static void ExtractAndInstall(string zipFilePath, string installDir)
     {
-        ZipFile.ExtractToDirectory(zipFilePath, installDir, true);
+        // Windows locks a running executable, so overwriting SecVaultUpdater.exe from the zip would fail.
+        // A running executable can still be renamed, so move it aside first.
+        var currentExe = Environment.ProcessPath;
+        var oldExe     = currentExe != null ? currentExe + ".old" : null;
+
+        if (currentExe != null && File.Exists(currentExe))
+        {
+            if (File.Exists(oldExe)) File.Delete(oldExe!);
+            File.Move(currentExe, oldExe!);
+        }
+
+        try
+        {
+            ZipFile.ExtractToDirectory(zipFilePath, installDir, true);
+        }
+        finally
+        {
+            // Restore the original executable if the update did not ship a new one (or extraction failed).
+            if (currentExe != null && oldExe != null && !File.Exists(currentExe) && File.Exists(oldExe))
+            {
+                File.Move(oldExe, currentExe);
+            }
+        }
+    }
+
+    public static void CleanupOldExecutable()
+    {
+        try
+        {
+            var currentExe = Environment.ProcessPath;
+            if (currentExe == null) return;
+
+            var oldExe = currentExe + ".old";
+            if (File.Exists(oldExe)) File.Delete(oldExe);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to delete old updater executable: {ex.Message}");
+        }
     }
 
     public static string GetCurrentVersion()

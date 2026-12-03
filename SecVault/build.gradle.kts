@@ -10,17 +10,13 @@ val sl4jVersion: String by project
 val logbackVersion: String by project
 val coroutineVersion: String by project
 val jacksonVersion: String by project
-val jwtVersion: String by project
-val bcryptVersion: String by project
 val oneTimeVersion: String by project
-val zxingVersion: String by project
 val toastVersion: String by project
 val richEditorVersion: String by project
 val googleApiClient: String by project
 val googleOAuthClient: String by project
 val googleDriveApi: String by project
 val googleAuthLibrary: String by project
-val googlePersonApi: String by project
 val apachePoiApi: String by project
 val jnaVersion: String by project
 
@@ -35,7 +31,7 @@ plugins {
 }
 
 group = "shade.dev.local"
-version = "0.5.1-SNAPSHOT"
+version = "0.6.0-SNAPSHOT"
 
 repositories {
     mavenCentral()
@@ -71,17 +67,12 @@ dependencies {
     implementation("com.fasterxml.jackson.module", "jackson-module-kotlin", jacksonVersion)
     implementation("com.fasterxml.jackson.dataformat", "jackson-dataformat-yaml", jacksonVersion)
 
-    implementation("com.auth0", "java-jwt", jwtVersion)
-    implementation("org.mindrot", "jbcrypt", bcryptVersion)
     implementation("com.atlassian", "onetime", oneTimeVersion)
 
-    implementation("com.google.zxing", "core", zxingVersion)
-    implementation("com.google.zxing", "javase", zxingVersion)
     implementation("com.google.api-client", "google-api-client", googleApiClient)
     implementation("com.google.oauth-client", "google-oauth-client-jetty", googleOAuthClient)
     implementation("com.google.apis", "google-api-services-drive", googleDriveApi)
     implementation("com.google.auth", "google-auth-library-oauth2-http", googleAuthLibrary)
-    implementation("com.google.apis", "google-api-services-people", googlePersonApi)
 
     implementation("io.github.dokar3", "sonner", toastVersion)
     implementation("com.mohamedrejeb.richeditor", "richeditor-compose", richEditorVersion)
@@ -93,6 +84,19 @@ dependencies {
 
     implementation("net.java.dev.jna", "jna", jnaVersion)
     implementation("net.java.dev.jna", "jna-platform", jnaVersion)
+
+    testImplementation(kotlin("test"))
+    testImplementation("org.junit.jupiter", "junit-jupiter", "5.10.2")
+    testRuntimeOnly("org.junit.platform", "junit-platform-launcher")
+}
+
+tasks.test {
+    useJUnitPlatform()
+    // Keep tests away from the real ~/.secvault folder.
+    val testHome = layout.buildDirectory.dir("test-home").get().asFile
+    systemProperty("user.home", testHome.absolutePath)
+    systemProperty("LOG_LEVEL", "WARN")
+    doFirst { testHome.mkdirs() }
 }
 
 compose.desktop {
@@ -140,7 +144,9 @@ tasks.register("releaseAppImage") {
     val resourceFile = project.file("src/main/resources/application-prod.yaml")
 
     val exeSource = file("${projectDir.parent}/SecVaultUpdater/SecVaultUpdater/bin/Release/net9.0/win-x64/publish/SecVaultUpdater.exe")
-    val exeDestination = outputDir.map { it.file("SecVaultUpdater.exe") }
+    // Shipped under a staging name: an installed updater can't overwrite its own running .exe, so SecVault
+    // swaps this file into place as SecVaultUpdater.exe on its next start (see core.UpdaterBootstrap).
+    val exeDestination = outputDir.map { it.file("SecVaultUpdater.new.exe") }
 
     doLast {
         jsonFile.get().asFile.parentFile.mkdirs()
@@ -161,15 +167,13 @@ tasks.register("releaseAppImage") {
             println("Warning: application-prod.yaml not found at ${resourceFile.absolutePath}")
         }
 
-        if (exeSource.exists()) {
-            copy {
-                from(exeSource)
-                into(exeDestination.get().asFile.parentFile)
-            }
-            println("Copied SecVaultUpdater.exe: ${exeDestination.get().asFile.absolutePath}")
-        } else {
-            println("Warning: SecVaultUpdater.exe not found at ${exeSource.absolutePath}")
+        if (!exeSource.exists()) {
+            throw GradleException("SecVaultUpdater.exe not found at ${exeSource.absolutePath}. Run `dotnet publish -c Release` in SecVaultUpdater/SecVaultUpdater first.")
         }
+        exeSource.copyTo(exeDestination.get().asFile, overwrite = true)
+        // Never ship the live name: an older updater would fail trying to overwrite itself mid-install.
+        exeDestination.get().asFile.resolveSibling("SecVaultUpdater.exe").delete()
+        println("Copied updater as ${exeDestination.get().asFile.absolutePath}")
 
     }
 }

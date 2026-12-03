@@ -3,8 +3,8 @@ package core.security
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.google.api.services.people.v1.model.Person
 import com.google.auth.oauth2.GoogleCredentials
+import com.google.auth.oauth2.ServiceAccountCredentials
 import repository.user.User
 import java.util.*
 
@@ -16,7 +16,6 @@ object SecurityContext {
 
     private var currentUser by mutableStateOf<User?>(null)
     private var credential by mutableStateOf<GoogleCredentials?>(null)
-    private var person by mutableStateOf<Person?>(null)
 
     /**
      * Gets the authenticated user.
@@ -31,13 +30,11 @@ object SecurityContext {
     val getGoogleCredential: GoogleCredentials?
         get() = this.credential
 
-    val getGooglePerson: Person?
-        get() = this.person
-
-    val getGooglePersonDisplayName: String?
-        get() = this.person?.names?.firstOrNull()?.displayName?.let {
-            if ("@" in it) it.substringBefore("@") else it
-        }
+    /**
+     * The Google service account used for backups, shown in Settings.
+     */
+    val getGoogleAccountDisplayName: String?
+        get() = (this.credential as? ServiceAccountCredentials)?.clientEmail
 
     /**
      * Sets the authenticated user.
@@ -49,10 +46,6 @@ object SecurityContext {
 
     fun setGoogleCredential(credential: GoogleCredentials) {
         this.credential = credential
-    }
-
-    fun setGooglePerson(googlePerson: Person?) {
-        this.person = googlePerson
     }
 
     /**

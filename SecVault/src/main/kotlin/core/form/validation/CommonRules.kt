@@ -10,7 +10,7 @@ val emailRule: ValidationRule = ValidationRule(
     condition = { email ->
         email.matches(Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$"))
     },
-    errorMessage = "Invalid email address"
+    errorMessage = "Enter a valid email, for example name@example.com"
 )
 
 val emailIfNotNullRule: ValidationRule = ValidationRule(
@@ -21,14 +21,14 @@ val emailIfNotNullRule: ValidationRule = ValidationRule(
             true
         }
     },
-    errorMessage = "Invalid email address"
+    errorMessage = "Enter a valid email, for example name@example.com"
 )
 
 val urlRule: ValidationRule = ValidationRule(
     condition = { url ->
         url.isEmpty() || url.matches(Regex("^https?://(?:www\\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\\.[a-zA-Z0-9()]{1,6}\\b[-a-zA-Z0-9()@:%_+.~#?&/=]*$"))
     },
-    errorMessage = "Invalid URL"
+    errorMessage = "Enter a web address, for example https://example.com"
 )
 
 val passwordRule: ValidationRule = ValidationRule(
@@ -42,32 +42,45 @@ val passwordRule: ValidationRule = ValidationRule(
     errorMessage = "Password must be 8+ chars, with a number, symbol, upper & lower case."
 )
 
+/** Any card brand: 12-19 digits (spaces and dashes allowed) that pass the Luhn checksum. */
 val creditCardRule: ValidationRule = ValidationRule(
-    condition = { card ->
-        card.matches(Regex("^4[0-9]{12}(?:[0-9]{3})?$"))
-                || card.matches(Regex("^5[1-5][0-9]{14}$"))
-    },
-    errorMessage = "Invalid Credit Card Number"
+    condition = { card -> isValidCardNumber(card) },
+    errorMessage = "Check the card number; one of the digits looks wrong"
 )
 
+fun isValidCardNumber(input: String): Boolean {
+    if (!input.matches(Regex("""^[0-9 -]+$"""))) return false
+    val digits = input.filter(Char::isDigit)
+    if (digits.length !in 12..19) return false
+    val sum = digits.reversed().mapIndexed { i, c ->
+        val d = c - '0'
+        if (i % 2 == 1) (d * 2).let { if (it > 9) it - 9 else it } else d
+    }.sum()
+    return sum % 10 == 0
+}
+
+val creditCardCvcRule: ValidationRule = ValidationRule(
+    condition = { it.matches(Regex("""^[0-9]{3,4}$""")) },
+    errorMessage = "CVC is the 3 or 4 digits on the back of the card"
+)
+
+/** Optional: empty is allowed. */
 val creditCardPinRule: ValidationRule = ValidationRule(
-    condition = { card ->
-        card.matches(Regex("^[0-9]{3,4}$"))
-    },
-    errorMessage = "Invalid Credit Card PIN"
+    condition = { it.isEmpty() || it.matches(Regex("""^[0-9]{4,8}$""")) },
+    errorMessage = "PIN must be 4 to 8 digits"
 )
 
 val creditCardExpiryDateRule: ValidationRule = ValidationRule(
     condition = { card ->
         card.matches(Regex("^(0[1-9]|1[0-2])/([0-9]{2})$"))
     },
-    errorMessage = "Invalid Credit Card Expiry Date"
+    errorMessage = "Use MM/YY, for example 08/27"
 )
 
 fun lengthRule(field: String, length: Int): ValidationRule {
     return ValidationRule(
-        condition = { field.length >= length },
-        errorMessage = "$field must be $length characters or more"
+        condition = { it.length >= length },
+        errorMessage = "$field must be at least $length characters"
     )
 }
 
@@ -103,7 +116,7 @@ fun instanceRule(field: String, type: Class<*>): ValidationRule {
 fun notNullRule(field: String): ValidationRule {
     return ValidationRule(
         condition = { it.isNotEmpty() },
-        errorMessage = "$field must not be null"
+        errorMessage = "$field is required"
     )
 }
 
@@ -119,3 +132,14 @@ fun conditionalRule(comparingField: () -> FormField, rules: List<ValidationRule>
         errorMessage = rules.firstOrNull()?.errorMessage ?: "Invalid input"
     )
 }
+/** Optional TOTP secret or otpauth:// link. */
+val totpRule: ValidationRule = ValidationRule(
+    condition = { it.isBlank() || core.security.Totp.parse(it) != null },
+    errorMessage = "Paste the setup key (letters A–Z and 2–7) or an otpauth:// link"
+)
+
+/** Optional Auto-Type sequence; every {PLACEHOLDER} must be known. */
+val autoTypeRule: ValidationRule = ValidationRule(
+    condition = { it.isBlank() || core.autotype.AutoTypeSequence.parse(it).isSuccess },
+    errorMessage = "Unknown placeholder. Use {USERNAME}, {PASSWORD}, {TOTP}, {TAB}, {ENTER} or {DELAY 500}"
+)

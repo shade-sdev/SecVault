@@ -40,6 +40,7 @@ enum class CredentialSort(val value: String) {
     NAME("Name"),
     FAVORITE("Favorite"),
     CREATED("Created"),
+    UPDATED("Last Modified"),
 }
 
 /**

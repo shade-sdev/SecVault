@@ -1,353 +1,192 @@
 package ui.components.forms.passwordmgnt
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.koin.koinScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
-import cafe.adriel.voyager.navigator.Navigator
 import com.dokar.sonner.ToastType
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
-import core.form.validation.FormValidator
 import core.models.FormType
-import core.models.FormType.CREATION
 import core.models.UiState
+import core.models.view.CreditCardView
 import core.security.SecurityContext
 import kotlinx.coroutines.delay
-import repository.creditcard.CreditCard
 import repository.user.User
-import ui.components.*
-import ui.screens.SecVaultScreen
-import ui.theme.Font
-import ui.theme.primary
-import ui.theme.secondary
-import ui.theme.tertiary
+import ui.components.design.SvDropdown
+import ui.components.forms.*
+import ui.theme.SvSpace
+import ui.theme.SvType
 import ui.validators.CreditCardFormFieldName
 import ui.validators.creditCardFormValidator
 import ui.validators.toCreditCardDto
 import viewmodel.PasswordMgntScreenModel
 import kotlin.time.Duration.Companion.seconds
 
-class CreditCardForm(creditCard: CreditCard?, formType: FormType) : Screen {
+class CreditCardForm(creditCard: CreditCardView?, formType: FormType) : Screen {
 
     private val _creditCard = creditCard
     private val _formType = formType
 
     @Composable
     override fun Content() {
-
         val screenModel = koinScreenModel<PasswordMgntScreenModel>()
-        val formValidator = remember { creditCardFormValidator(_creditCard, screenModel::decryptPassword) }
-        val passwordState by screenModel.passwordState.collectAsState()
+        val validator = remember {
+            creditCardFormValidator(_creditCard).also { v ->
+                // New cards belong to the signed-in user unless changed.
+                val owner = v.getField(CreditCardFormFieldName.CARD_OWNER)!!
+                if (owner.value.value.isEmpty()) owner.value.value = SecurityContext.getUserId?.toString().orEmpty()
+            }
+        }
+        val saveState by screenModel.passwordState.collectAsState()
         val navigator = LocalNavigator.current
         val toaster = rememberToasterState()
+        val nameFocus = remember { FocusRequester() }
+        val users = remember { screenModel.fetchUsers() }
+        val creating = _formType == FormType.CREATION
+        val ownerField = validator.getField(CreditCardFormFieldName.CARD_OWNER)!!
 
-        Toaster(
-            state = toaster,
-            alignment = Alignment.TopEnd,
-            darkTheme = true,
-            showCloseButton = true,
-            richColors = true
-        )
+        LaunchedEffect(Unit) { if (creating) runCatching { nameFocus.requestFocus() } }
+        val initial = rememberInitialValues(validator, CreditCardFormFieldName.entries)
+        val owner = users.find { it.id.value.toString() == ownerField.value.value }
 
-        CreditCardFormContent(
-            formValidator,
-            screenModel,
-            navigator,
-            _formType
-        )
+        fun value(name: CreditCardFormFieldName) = validator.getField(name)?.value?.value.orEmpty()
 
-        when (val state = passwordState) {
-            is UiState.Loading -> LoadingScreen(backgroundColor = tertiary.copy(alpha = 0.8f))
-            is UiState.Success -> {
-                LaunchedEffect(state) {
-                    toaster.show(
-                        message = "Credit Card was successfully added",
-                        type = ToastType.Success,
-                        duration = 2.seconds
-                    )
-                    delay(500)
-                    navigator?.popUntil { screen: Screen -> screen.key == SecVaultScreen().key }
-                }
-            }
-
-            is UiState.Error -> {
-                LaunchedEffect(toaster) {
-                    toaster.show(
-                        message = state.message,
-                        type = ToastType.Error,
-                        duration = 5.seconds
-                    )
-                    screenModel.clearError()
-                }
-            }
-
-            is UiState.Idle -> {}
-        }
-
-    }
-
-    @Composable
-    fun CreditCardFormContent(
-        formValidator: FormValidator,
-        screenModel: PasswordMgntScreenModel,
-        navigator: Navigator?,
-        formType: FormType
-    ) {
-
-        val users by remember { mutableStateOf<List<User>?>(screenModel.fetchUsers()) }
-        var selectedItem by remember { mutableStateOf<DropdownItem<User>?>(null) }
-
-        val cardBank = formValidator.getField(CreditCardFormFieldName.CARD_NAME)
-        val cardOwner = formValidator.getField(CreditCardFormFieldName.CARD_OWNER)
-        val cardNumber = formValidator.getField(CreditCardFormFieldName.CARD_NUMBER)
-        val cvc = formValidator.getField(CreditCardFormFieldName.CARD_CVC)
-        val pin = formValidator.getField(CreditCardFormFieldName.CARD_PIN)
-        val expiry = formValidator.getField(CreditCardFormFieldName.CARD_EXPIRY)
-        val notes = formValidator.getField(CreditCardFormFieldName.CARD_NOTES)
-
-        users?.find {
-            it.id.value.toString() == cardOwner?.value?.value
-        }?.let {
-            selectedItem = DropdownItem(it, it.userName)
-        }
-
-        LaunchedEffect(selectedItem) {
-            selectedItem?.let {
-                cardOwner?.value?.value = it.id.toString()
-                formValidator.validateField(CreditCardFormFieldName.CARD_OWNER)
+        fun save() {
+            validator.validateAllFields()
+            if (validator.isValid() && owner != null) {
+                screenModel.saveCreditCard(_creditCard?.id, toCreditCardDto(validator, SecurityContext.authenticatedUser!!, owner), _formType)
             }
         }
 
-        Column(
-            modifier = Modifier.fillMaxSize()
-                .background(secondary)
-        )
-        {
+        EditorScaffold(
+            title = if (creating) "New card" else "Edit card",
+            subtitle = if (creating) "Saved encrypted in your vault" else _creditCard?.name.orEmpty(),
+            icon = Icons.Default.CreditCard,
+            saving = saveState is UiState.Loading,
+            dirty = validator.isDirty(initial),
+            onSave = ::save,
+            onClose = { navigator?.pop() }
+        ) {
+            LiveCardPreview(
+                name = value(CreditCardFormFieldName.CARD_NAME),
+                number = value(CreditCardFormFieldName.CARD_NUMBER),
+                owner = owner?.userName.orEmpty(),
+                expiry = value(CreditCardFormFieldName.CARD_EXPIRY)
+            )
 
-            Row(
-                modifier = Modifier.weight(1f)
-                    .fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Header(
-                    creditCardButtonShown = false,
-                    notesButtonShown = (formType == CREATION),
-                    title = if (formType == CREATION) "Create Credit Card" else "Update Credit Card"
-                )
-            }
-
-            Row(
-                modifier = Modifier.weight(7.5f)
-                    .background(primary)
-                    .fillMaxSize(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.background(primary)
-                        .padding(PaddingValues(end = 20.dp)),
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(25.dp)) {
-                        Column(modifier = Modifier.height(80.dp)) {
-                            FormTextField(
-                                value = cardBank?.value?.value ?: "",
-                                onValueChange = { newValue ->
-                                    cardBank?.value?.value = newValue
-                                    formValidator.validateField(CreditCardFormFieldName.CARD_NAME)
-                                },
-                                label = CreditCardFormFieldName.CARD_NAME.fieldName,
-                                icon = Icons.Filled.Money,
-                                modifier = Modifier.height(45.dp).width(400.dp)
-                            )
-                            cardBank?.error?.value?.let {
-                                Text(
-                                    text = it,
-                                    color = Color.Red,
-                                    fontFamily = Font.RobotoRegular,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.height(80.dp)) {
-                            FormDropdown(
-                                items = users?.map { DropdownItem(it, it.userName) } ?: emptyList(),
-                                selectedItem = selectedItem,
-                                onItemSelected = { selectedItem = it },
-                                modifier = Modifier.height(45.dp).width(400.dp),
-                                label = CreditCardFormFieldName.CARD_OWNER.fieldName,
-                                icon = Icons.Filled.VerifiedUser
-                            )
-                            cardOwner?.error?.value?.let {
-                                Text(
-                                    text = it,
-                                    color = Color.Red,
-                                    fontFamily = Font.RobotoRegular,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(25.dp)) {
-                        Column(modifier = Modifier.height(80.dp)) {
-                            FormTextField(
-                                value = cardNumber?.value?.value ?: "",
-                                onValueChange = { newValue ->
-                                    cardNumber?.value?.value = newValue
-                                    formValidator.validateField(CreditCardFormFieldName.CARD_NUMBER)
-                                },
-                                label = CreditCardFormFieldName.CARD_NUMBER.fieldName,
-                                icon = Icons.Filled.CreditCard,
-                                modifier = Modifier.height(45.dp).width(400.dp)
-                            )
-                            cardNumber?.error?.value?.let {
-                                Text(
-                                    text = it,
-                                    color = Color.Red,
-                                    fontFamily = Font.RobotoRegular,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.height(80.dp)) {
-                            FormTextField(
-                                value = cvc?.value?.value ?: "",
-                                onValueChange = { newValue ->
-                                    cvc?.value?.value = newValue
-                                    formValidator.validateField(CreditCardFormFieldName.CARD_CVC)
-                                },
-                                label = CreditCardFormFieldName.CARD_CVC.fieldName,
-                                icon = Icons.Filled.Pin,
-                                modifier = Modifier.height(45.dp).width(400.dp)
-                            )
-                            cvc?.error?.value?.let {
-                                Text(
-                                    text = it,
-                                    color = Color.Red,
-                                    fontFamily = Font.RobotoRegular,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(25.dp)) {
-                        Column(modifier = Modifier.height(80.dp)) {
-                            FormTextField(
-                                value = pin?.value?.value ?: "",
-                                onValueChange = { newValue ->
-                                    pin?.value?.value = newValue
-                                    formValidator.validateField(CreditCardFormFieldName.CARD_PIN)
-                                },
-                                label = CreditCardFormFieldName.CARD_PIN.fieldName,
-                                icon = Icons.Filled.Pin,
-                                modifier = Modifier.height(45.dp).width(400.dp)
-                            )
-                            pin?.error?.value?.let {
-                                Text(
-                                    text = it,
-                                    color = Color.Red,
-                                    fontFamily = Font.RobotoRegular,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.height(80.dp)) {
-                            FormTextField(
-                                value =
-                                    expiry?.value?.value ?: "",
-                                onValueChange = { newValue ->
-                                    expiry?.value?.value = newValue
-                                    formValidator.validateField(CreditCardFormFieldName.CARD_EXPIRY)
-                                },
-                                label = CreditCardFormFieldName.CARD_EXPIRY.fieldName,
-                                icon = Icons.Filled.DateRange,
-                                modifier = Modifier.height(45.dp).width(400.dp)
-                            )
-                            expiry?.error?.value?.let {
-                                Text(
-                                    text = it,
-                                    color = Color.Red,
-                                    fontFamily = Font.RobotoRegular,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(25.dp)) {
-                        Column(modifier = Modifier.height(120.dp)) {
-                            FormTextArea(
-                                value = notes?.value?.value ?: "",
-                                onValueChange = { newValue ->
-                                    notes?.value?.value = newValue
-                                    formValidator.validateField(CreditCardFormFieldName.CARD_NOTES)
-                                },
-                                label = CreditCardFormFieldName.CARD_NOTES.fieldName,
-                                modifier = Modifier.width(400.dp)
-                            )
-                            notes?.error?.value?.let {
-                                Text(
-                                    text = it,
-                                    color = Color.Red,
-                                    fontFamily = Font.RobotoRegular,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                        }
-                    }
-
+            EditorSection("Card") {
+                ValidatorField(validator, CreditCardFormFieldName.CARD_NAME, "Card name", Icons.Default.AccountBalance,
+                    placeholder = "e.g. Bank Visa", required = true, focusRequester = nameFocus)
+                ValidatorField(validator, CreditCardFormFieldName.CARD_NUMBER, "Card number", Icons.Default.CreditCard,
+                    placeholder = "1234 5678 9012 3456", required = true, monospace = true,
+                    transform = { input -> input.filter { it.isDigit() || it == ' ' }.take(23) })
+                Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.lg)) {
+                    ValidatorField(validator, CreditCardFormFieldName.CARD_EXPIRY, "Expiry", Icons.Default.Event,
+                        placeholder = "MM/YY", required = true, modifier = Modifier.weight(1f), transform = ::formatExpiry)
+                    ValidatorField(validator, CreditCardFormFieldName.CARD_CVC, "CVC", Icons.Default.Password,
+                        isPassword = true, required = true, modifier = Modifier.weight(1f),
+                        transform = { it.filter(Char::isDigit).take(4) })
+                    ValidatorField(validator, CreditCardFormFieldName.CARD_PIN, "PIN", Icons.Default.Dialpad,
+                        isPassword = true, modifier = Modifier.weight(1f), helper = "Optional",
+                        transform = { it.filter(Char::isDigit).take(8) })
                 }
             }
 
-            Row(
-                modifier = Modifier.weight(1.5f)
-                    .fillMaxSize()
-                    .background(tertiary),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally)
-            ) {
-                Footer(
-                    {
-                        formValidator.validateAllFields()
-                        if (formValidator.isValid()) {
-                            screenModel.saveCreditCard(
-                                _creditCard?.id?.value,
-                                toCreditCardDto(
-                                    formValidator,
-                                    SecurityContext.authenticatedUser!!,
-                                    selectedItem?.id!!
-                                ),
-                                formType
-                            )
-                        }
+            EditorSection("Details") {
+                SvDropdown(
+                    label = "Card owner",
+                    items = users,
+                    selected = owner,
+                    onSelect = { user: User ->
+                        ownerField.value.value = user.id.value.toString()
+                        validator.validateField(CreditCardFormFieldName.CARD_OWNER)
                     },
-                    { navigator?.popUntil { screen: Screen -> screen.key == SecVaultScreen().key } },
+                    itemLabel = { it.userName },
+                    leadingIcon = Icons.Default.Person,
+                    error = ownerField.error.value,
+                    required = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
+                ValidatorField(validator, CreditCardFormFieldName.CARD_NOTES, "Notes", Icons.AutoMirrored.Filled.Notes,
+                    singleLine = false, minLines = 3, placeholder = "Limit, support number, anything else")
+            }
+        }
+
+        Toaster(state = toaster, alignment = Alignment.BottomEnd, darkTheme = true, showCloseButton = true, richColors = true)
+
+        when (val state = saveState) {
+            is UiState.Success -> LaunchedEffect(state) {
+                toaster.show(if (creating) "Card added" else "Card updated", type = ToastType.Success, duration = 2.seconds)
+                delay(400)
+                navigator?.pop()
             }
 
+            is UiState.Error -> LaunchedEffect(state) {
+                toaster.show(state.message, type = ToastType.Error, duration = 5.seconds)
+                screenModel.clearError()
+            }
+
+            else -> {}
         }
     }
 
+}
+
+/** Inserts the slash in MM/YY as you type. */
+private fun formatExpiry(input: String): String {
+    val digits = input.filter(Char::isDigit).take(4)
+    return if (digits.length > 2) digits.substring(0, 2) + "/" + digits.substring(2) else digits
+}
+
+@Composable
+private fun LiveCardPreview(name: String, number: String, owner: String, expiry: String) {
+    val digits = number.filter(Char::isDigit)
+    val grouped = digits.padEnd(16, '•').chunked(4).joinToString(" ")
+
+    Column(
+        modifier = Modifier
+            .width(340.dp)
+            .height(200.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(ui.theme.SvBrushes.card)
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+            .padding(SvSpace.xl),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name.ifBlank { "Card name" }, style = SvType.title.copy(color = Color.White), modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Default.Contactless, null, tint = Color.White.copy(alpha = 0.8f))
+        }
+        Text(grouped, style = SvType.mono.copy(color = Color.White, fontSize = 18.sp, letterSpacing = 2.sp))
+        Row {
+            Column(Modifier.weight(1f)) {
+                Text("CARD HOLDER", style = SvType.caption.copy(color = Color.White.copy(alpha = 0.6f), fontSize = 9.sp))
+                Text(owner.uppercase().ifBlank { "—" }, style = SvType.label.copy(color = Color.White), maxLines = 1)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("EXPIRES", style = SvType.caption.copy(color = Color.White.copy(alpha = 0.6f), fontSize = 9.sp))
+                Text(expiry.ifBlank { "MM/YY" }, style = SvType.label.copy(color = Color.White))
+            }
+        }
+    }
 }

@@ -64,8 +64,10 @@ public class MainWindowViewModel : ViewModelBase
 
             if (Version.Parse(updateInfo.Version) > Version.Parse(UpdaterModel.GetCurrentVersion()))
             {
+                // Refuse before downloading anything if update.json isn't signed with the release key.
+                UpdaterModel.VerifySignature(updateInfo);
                 UpdateState = UpdateState.UpdateFound;
-                await DownloadUpdate(updateInfo.DownloadUrl);
+                await DownloadUpdate(updateInfo);
             }
             else
             {
@@ -81,7 +83,7 @@ public class MainWindowViewModel : ViewModelBase
         }
     }
 
-    private async Task DownloadUpdate(string downloadUrl)
+    private async Task DownloadUpdate(VersionInfo updateInfo)
     {
         try
         {
@@ -94,10 +96,11 @@ public class MainWindowViewModel : ViewModelBase
             }
             
             var updateZipPath = Path.Combine(tempFolder, "update.zip");
-            await UpdaterModel.DownloadAndUpdate(downloadUrl, tempFolder, progress => ProgressValue = progress);
+            await UpdaterModel.DownloadAndUpdate(updateInfo.DownloadUrl, tempFolder, progress => ProgressValue = progress);
+            UpdaterModel.VerifyChecksum(updateZipPath, updateInfo.Sha256);
             
+            UpdaterModel.ExtractAndInstall(updateZipPath, AppContext.BaseDirectory);
             UpdateState = UpdateState.InstallationComplete;
-            UpdaterModel.ExtractAndInstall(Path.Combine(tempFolder, "update.zip"), AppContext.BaseDirectory);
 
             if (File.Exists(updateZipPath))
             {
@@ -128,7 +131,11 @@ public class MainWindowViewModel : ViewModelBase
 
     private static void LaunchMainApp()
     {
-        Process.Start(Path.Combine(AppContext.BaseDirectory, "SecVault.exe"));
+        // SecVault reads application-prod.yaml and its database from its install folder.
+        Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "SecVault.exe"))
+        {
+            WorkingDirectory = AppContext.BaseDirectory
+        });
         Environment.Exit(0);
     }
     

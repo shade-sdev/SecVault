@@ -25,8 +25,8 @@ fun registerFormValidator(): FormValidator {
             .addField(
                 RegisterFieldName.PASSWORD, FormField(
                     validator = Validator()
+                            // This is the existing Windows password: Windows decides whether it is valid.
                             .addRule(notNullRule(RegisterFieldName.PASSWORD.fieldName))
-                            .addRule(passwordRule)
                 )
             )
 }

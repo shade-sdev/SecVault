@@ -10,14 +10,16 @@ import java.util.*
 
 object PasswordsTable : AuditableTable(name = "passwords") {
     val user = reference("user_id", UsersTable)
-    val name = varchar("name", length = 255)
-    val username = varchar("username", length = 255).nullable()
-    val email = varchar("email", length = 255).nullable()
-    val password = varchar("password", length = 255)
-    val website = varchar("website", length = 255).nullable()
-    val websiteIcon = varchar("website_icon", length = 255).nullable()
+    val name = text("name")
+    val username = text("username").nullable()
+    val email = text("email").nullable()
+    val password = text("password")
+    val website = text("website").nullable()
+    val websiteIcon = text("website_icon").nullable()
     val favorite = bool("favorite").default(false)
-    val passwordCategory = varchar("password_category", length = 1000).nullable()
+    val passwordCategory = text("password_category").nullable()
+    val totp = text("totp").nullable()
+    val autoType = text("auto_type").nullable()
     val deleted = bool("deleted").default(false)
 }
 
@@ -33,6 +35,8 @@ class Password(id: EntityID<UUID>) : UUIDEntity(id) {
     var websiteIcon by PasswordsTable.websiteIcon
     var favorite by PasswordsTable.favorite
     var passwordCategory by PasswordsTable.passwordCategory
+    var totp by PasswordsTable.totp
+    var autoType by PasswordsTable.autoType
     var deleted by PasswordsTable.deleted
 
     var creationDateTime by PasswordsTable.creationDateTime

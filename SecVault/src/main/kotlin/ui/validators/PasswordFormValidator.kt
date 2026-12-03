@@ -5,10 +5,10 @@ import core.form.FormField
 import core.form.FormFieldName
 import core.form.validation.*
 import core.models.dto.PasswordDto
-import repository.password.Password
+import core.models.view.PasswordView
 import repository.user.User
 
-fun passwordFormValidator(password: Password?, decrypt: (String) -> String): FormValidator {
+fun passwordFormValidator(password: PasswordView?): FormValidator {
     val validator = FormValidator()
             .addField(
                 PasswordFormFieldName.USERNAME, FormField(
@@ -27,7 +27,7 @@ fun passwordFormValidator(password: Password?, decrypt: (String) -> String): For
                 PasswordFormFieldName.PASSWORD, FormField(
                     validator = Validator()
                             .addRule(notNullRule(PasswordFormFieldName.PASSWORD.fieldName)),
-                    value = mutableStateOf(password?.password?.let { decrypt(it) } ?: "")
+                    value = mutableStateOf(password?.password ?: "")
                 )
             )
             .addField(
@@ -40,10 +40,8 @@ fun passwordFormValidator(password: Password?, decrypt: (String) -> String): For
             )
             .addField(
                 PasswordFormFieldName.WEBSITE_URL, FormField(
-                    validator = Validator()
-                            .addRule(notNullRule(PasswordFormFieldName.WEBSITE_URL.fieldName))
-                            .addRule(lengthRule(PasswordFormFieldName.WEBSITE_URL.fieldName, 1))
-                            .addRule(urlRule),
+                    // Optional; the form adds https:// when it's missing.
+                    validator = Validator().addRule(urlRule),
                     value = mutableStateOf(password?.website ?: "")
                 )
             )
@@ -54,9 +52,19 @@ fun passwordFormValidator(password: Password?, decrypt: (String) -> String): For
                     value = mutableStateOf(password?.websiteIcon ?: "")
                 )
             ).addField(
+                PasswordFormFieldName.TOTP, FormField(
+                    validator = Validator().addRule(totpRule),
+                    value = mutableStateOf(password?.totp ?: "")
+                )
+            ).addField(
+                PasswordFormFieldName.AUTO_TYPE, FormField(
+                    validator = Validator().addRule(autoTypeRule),
+                    value = mutableStateOf(password?.autoType ?: "")
+                )
+            ).addField(
                 PasswordFormFieldName.PASSWORD_CATEGORY, FormField(
                     validator = Validator(),
-                    value = mutableStateOf(password?.passwordCategory ?: "")
+                    value = mutableStateOf(password?.category ?: "")
                 )
             )
 
@@ -88,7 +96,9 @@ fun toPasswordDto(formValidator: FormValidator, user: User): PasswordDto {
         formValidator.getField(PasswordFormFieldName.WEBSITE_URL)?.value?.value,
         formValidator.getField(PasswordFormFieldName.WEBSITE_ICON_URL)?.value?.value,
         formValidator.getField(PasswordFormFieldName.PASSWORD_CATEGORY)?.value?.value?.takeIf { it.isNotEmpty() },
-        user
+        user,
+        totp = formValidator.getField(PasswordFormFieldName.TOTP)?.value?.value?.takeIf { it.isNotBlank() },
+        autoType = formValidator.getField(PasswordFormFieldName.AUTO_TYPE)?.value?.value?.takeIf { it.isNotBlank() }
     )
 }
 
@@ -97,7 +107,9 @@ enum class PasswordFormFieldName(val fieldName: String) : FormFieldName {
     EMAIL("Email"),
     PASSWORD("Password"),
     NAME("Name"),
-    WEBSITE_URL("Website URL"),
+    WEBSITE_URL("Website"),
     WEBSITE_ICON_URL("Website Icon URL"),
     PASSWORD_CATEGORY("Password Category"),
+    TOTP("TOTP"),
+    AUTO_TYPE("Auto-Type sequence"),
 }

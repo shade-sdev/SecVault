@@ -6,7 +6,8 @@
         </encoder>
     </appender>
 
-    <root level="debug">
+    <!-- Override with -DLOG_LEVEL=DEBUG when debugging. DEBUG also logs every SQL statement. -->
+    <root level="${LOG_LEVEL:-INFO}">
         <appender-ref ref="STDOUT" />
     </root>
 </configuration>

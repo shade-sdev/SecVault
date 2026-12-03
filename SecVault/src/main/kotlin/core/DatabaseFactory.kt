@@ -23,13 +23,22 @@ object DatabaseFactory {
 
         val hikariConfig = HikariConfig().apply {
             driverClassName = dbConfig.driverClassName
-            jdbcUrl = dbConfig.jdbcUrl
+            jdbcUrl = AppPaths.resolveJdbcUrl(dbConfig.jdbcUrl)
             username = dbConfig.username
             password = dbConfig.password
             maximumPoolSize = dbConfig.maximumPoolSize
             isAutoCommit = dbConfig.isAutoCommit
             isReadOnly = dbConfig.isReadOnly
             transactionIsolation = dbConfig.transactionIsolation
+
+            if (jdbcUrl.startsWith("jdbc:sqlite:")) {
+                // SQLite allows one writer at a time. WAL lets reads continue during a write, and the busy
+                // timeout makes a second writer (for example a backup while saving) wait instead of failing
+                // with SQLITE_BUSY.
+                addDataSourceProperty("journal_mode", "WAL")
+                addDataSourceProperty("busy_timeout", "10000")
+                addDataSourceProperty("foreign_keys", "true")
+            }
         }
 
         val dataSource = HikariDataSource(hikariConfig)

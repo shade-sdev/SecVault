@@ -1,106 +1,54 @@
 package ui.screens
 
-import androidx.compose.animation.*
-import androidx.compose.desktop.ui.tooling.preview.Preview
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import core.security.SecurityContext
 import kotlinx.coroutines.delay
-import ui.theme.Font
-import ui.theme.secondary
+import ui.components.design.SvAvatar
+import ui.theme.SvColors
+import ui.theme.SvMotion
+import ui.theme.SvSpace
+import ui.theme.SvType
 
+/**
+ * Short welcome after signing in, then the vault.
+ */
 class LoginSplashScreen : Screen {
 
-    @Preview
     @Composable
     override fun Content() {
-
         val navigator = LocalNavigator.current
-        var isVisible by remember { mutableStateOf(false) }
+        var visible by remember { mutableStateOf(false) }
+        val name = SecurityContext.authenticatedUser?.userName ?: "there"
 
         LaunchedEffect(Unit) {
-            delay(600)
-            isVisible = true
-            delay(1500)
-            navigator?.push(SecVaultScreen())
+            visible = true
+            delay(900)
+            navigator?.replaceAll(SecVaultScreen())
         }
 
-        Row(
-            modifier = Modifier.fillMaxSize()
-                    .background(secondary),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        )
-        {
-
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally
-            )
-            {
-                AnimatedVisibility(
-                    visible = isVisible,
-                    enter = slideInVertically() + fadeIn(), exit = fadeOut()
-                )
-                {
-                    Column(
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    )
-                    {
-                        Text(
-                            text = "Welcome Back",
-                            fontStyle = FontStyle.Normal,
-                            fontWeight = FontWeight.Normal,
-                            color = Color.White,
-                            fontSize = 55.sp,
-                            fontFamily = Font.RussoOne
-                        )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = isVisible,
-                    enter = slideInHorizontally() + fadeIn()
-                )
-                {
-                    Column(
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    )
-                    {
-                        Icon(
-                            imageVector = Icons.Filled.AccountCircle,
-                            contentDescription = "Setting button",
-                            modifier = Modifier.size(80.dp),
-                            tint = Color.White
-                        )
-                        Text(
-                            text = SecurityContext.authenticatedUser?.userName ?: "User",
-                            fontStyle = FontStyle.Normal,
-                            fontWeight = FontWeight.Normal,
-                            color = Color.White,
-                            fontSize = 40.sp,
-                            fontFamily = Font.RussoOne
-                        )
-                    }
+        Box(Modifier.fillMaxSize().background(SvColors.background), contentAlignment = Alignment.Center) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(SvMotion.slow)) + slideInVertically(tween(SvMotion.slow)) { it / 6 }
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(SvSpace.lg)) {
+                    SvAvatar(name, size = 72.dp)
+                    Text("Welcome back, $name", style = SvType.display.copy(color = SvColors.textPrimary))
+                    Text("Unlocking your vault…", style = SvType.body.copy(color = SvColors.textMuted))
                 }
             }
         }
-
     }
 }

@@ -10,5 +10,9 @@ data class PasswordDto(
     var website: String?,
     var icon: String?,
     var passwordCategory: String?,
-    var user: User
+    var user: User,
+    /** TOTP secret or otpauth:// link. */
+    var totp: String? = null,
+    /** Custom Auto-Type sequence; null uses the default. */
+    var autoType: String? = null
 )

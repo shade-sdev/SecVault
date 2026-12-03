@@ -7,7 +7,10 @@ import core.models.FormType
 import core.models.Result
 import core.models.UiState
 import core.models.dto.CreditCardDto
+import core.models.dto.NoteDto
 import core.models.dto.PasswordDto
+import core.security.SecurityContext
+import core.service.VaultMapper
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,16 +18,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import repository.creditcard.CreditCardRepository
+import repository.note.NoteRepository
 import repository.password.PasswordRepository
 import repository.user.User
 import repository.user.UserRepository
 import java.util.*
 
+/**
+ * Creates and updates entries. Forms hand over plain values; everything is encrypted here before it is stored.
+ */
 class PasswordMgntScreenModel(
     private val passwordRepository: PasswordRepository,
     private val creditCardRepository: CreditCardRepository,
+    private val noteRepository: NoteRepository,
     private val userRepository: UserRepository,
     private val appState: AppState,
+    private val vaultMapper: VaultMapper,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ScreenModel {
 
@@ -32,30 +41,44 @@ class PasswordMgntScreenModel(
     val passwordState: StateFlow<UiState<Boolean>> = _passwordState.asStateFlow()
 
     fun savePassword(id: UUID?, password: PasswordDto, formType: FormType) {
-        saveOrUpdate(
-            id = id,
-            dto = password.apply {
-                password.password = appState.encryptString(password.password)
-            },
-            formType = formType,
-            saveAction = passwordRepository::save,
-            updateAction = passwordRepository::update,
-            stateUpdater = { _passwordState.value = it }
-        )
+        saveOrUpdate(id, formType, passwordRepository::save, passwordRepository::update) {
+            // Encrypt a copy so the form keeps its plain values if the save is retried.
+            password.copy(
+                userName = vaultMapper.encryptOptional(password.userName),
+                email = vaultMapper.encryptOptional(password.email?.trim()?.lowercase()),
+                password = vaultMapper.encrypt(password.password),
+                name = vaultMapper.encrypt(password.name.trim()),
+                website = vaultMapper.encryptOptional(password.website),
+                icon = vaultMapper.encryptOptional(password.icon),
+                passwordCategory = vaultMapper.encryptOptional(password.passwordCategory),
+                totp = vaultMapper.encryptOptional(password.totp?.trim()),
+                autoType = vaultMapper.encryptOptional(password.autoType?.trim())
+            )
+        }
     }
 
     fun saveCreditCard(id: UUID?, creditCardDto: CreditCardDto, formType: FormType) {
-        saveOrUpdate(
-            id = id,
-            dto = creditCardDto.apply {
-                creditCardDto.cvc = appState.encryptString(creditCardDto.cvc)
-                creditCardDto.pin = appState.encryptString(creditCardDto.pin)
-            },
-            formType = formType,
-            saveAction = creditCardRepository::save,
-            updateAction = creditCardRepository::update,
-            stateUpdater = { _passwordState.value = it }
-        )
+        saveOrUpdate(id, formType, creditCardRepository::save, creditCardRepository::update) {
+            creditCardDto.copy(
+                name = vaultMapper.encrypt(creditCardDto.name.trim()),
+                number = vaultMapper.encrypt(creditCardDto.number),
+                cvc = vaultMapper.encryptOptional(creditCardDto.cvc),
+                pin = vaultMapper.encryptOptional(creditCardDto.pin),
+                expiryDate = vaultMapper.encrypt(creditCardDto.expiryDate),
+                notes = vaultMapper.encryptOptional(creditCardDto.notes)
+            )
+        }
+    }
+
+    fun saveNote(id: UUID?, title: String, content: String, formType: FormType) {
+        val user = SecurityContext.authenticatedUser
+        if (user == null) {
+            _passwordState.value = UiState.Error("No authenticated user.")
+            return
+        }
+        saveOrUpdate(id, formType, noteRepository::save, noteRepository::update) {
+            NoteDto(user, vaultMapper.encrypt(title.trim()), vaultMapper.encrypt(content))
+        }
     }
 
     fun fetchUsers(): List<User> {
@@ -66,33 +89,34 @@ class PasswordMgntScreenModel(
         _passwordState.value = UiState.Idle
     }
 
-    fun decryptPassword(text: String?): String {
-        return try {
-            appState.decryptPassword(text)
-        } catch (e: Exception) {
-            "FUCK U"
-        }
-    }
-
-    private fun <T, R> saveOrUpdate(
+    private fun <T> saveOrUpdate(
         id: UUID?,
-        dto: T,
         formType: FormType,
-        saveAction: suspend (T) -> Result<R>,
-        updateAction: suspend (UUID, String, T) -> Result<R>,
-        stateUpdater: (UiState<R>) -> Unit
+        saveAction: suspend (T) -> Result<Boolean>,
+        updateAction: suspend (UUID, String, T) -> Result<Boolean>,
+        encrypt: () -> T
     ) {
         screenModelScope.launch(dispatcher) {
-            stateUpdater(UiState.Loading)
+            _passwordState.value = UiState.Loading
 
-            val result = when (formType) {
-                FormType.CREATION -> saveAction(dto)
-                FormType.MODIFIATION -> updateAction(id!!, appState.userName, dto)
+            if (!appState.isMasterPasswordPresent()) {
+                _passwordState.value = UiState.Error("The vault is locked. Enter your master password first.")
+                return@launch
             }
 
-            when (result) {
-                is Result.Success -> stateUpdater(UiState.Success(result.data))
-                is Result.Error -> stateUpdater(UiState.Error(result.message))
+            val result = try {
+                val dto = encrypt()
+                when (formType) {
+                    FormType.CREATION -> saveAction(dto)
+                    FormType.MODIFIATION -> updateAction(id!!, appState.userName, dto)
+                }
+            } catch (e: Exception) {
+                Result.Error("Could not save: ${e.message}")
+            }
+
+            _passwordState.value = when (result) {
+                is Result.Success -> UiState.Success(result.data)
+                is Result.Error -> UiState.Error(result.message)
             }
         }
     }

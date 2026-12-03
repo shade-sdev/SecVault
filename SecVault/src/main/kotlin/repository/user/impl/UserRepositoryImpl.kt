@@ -46,6 +46,7 @@ class UserRepositoryImpl(
             exec(
                 UserQueries.USER_EXIST_DATA_QUERY, args = listOf(
                     Pair(UUIDColumnType(), userId),
+                    Pair(UUIDColumnType(), userId),
                     Pair(UUIDColumnType(), userId)
                 )
             ) { rs ->

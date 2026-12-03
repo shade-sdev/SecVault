@@ -1,17 +1,35 @@
 package ui.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.koin.koinScreenModel
+import cafe.adriel.voyager.navigator.LocalNavigator
 import com.dokar.sonner.ToastType
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
+import core.models.DefaultMenuItem
+import core.models.FormType
 import core.models.UiState
-import ui.components.LoadingScreen
-import ui.components.dialog.MasterPasswordDialog
-import ui.components.secvault.SecVaultContentScreen
-import ui.theme.tertiary
+import ui.components.design.*
+import ui.components.forms.passwordmgnt.CreditCardForm
+import ui.components.forms.passwordmgnt.NoteForm
+import ui.components.secvault.LockOverlay
+import ui.components.secvault.VaultDetails
+import ui.components.secvault.VaultList
+import ui.components.secvault.VaultSidebar
+import ui.components.secvault.noun
+import ui.theme.SvColors
+import ui.theme.SvType
 import viewmodel.SecVaultScreenModel
 import kotlin.time.Duration.Companion.seconds
 
@@ -19,53 +37,138 @@ class SecVaultScreen : Screen {
 
     @Composable
     override fun Content() {
-
+        val navigator = LocalNavigator.current
         val screenModel = koinScreenModel<SecVaultScreenModel>()
-        val secVaultState by screenModel.secVaultState.collectAsState()
-        val masterPasswordDialogState = remember { mutableStateOf(!screenModel.isMasterPasswordPresent()) }
+        val state by screenModel.secVaultState.collectAsState()
+        val warning by screenModel.warning.collectAsState()
+        val selection by screenModel.selectedCredential.collectAsState()
+        val menu by screenModel.selectedMenuItem.collectAsState()
+        val showDeleted by screenModel.showDeleted.collectAsState()
+        val reuse by screenModel.passwordReuse.collectAsState()
         val toaster = rememberToasterState()
+        val searchFocus = remember { FocusRequester() }
+        val autoType = remember { org.koin.java.KoinJavaComponent.getKoin().get<core.autotype.AutoTypeService>() }
+        var confirmPurge by remember { mutableStateOf(false) }
 
-        LaunchedEffect(Unit) {
-            screenModel.loadCredentials()
+        // Reads AppState's key state, so this recomposes when the vault locks (Lock button, Ctrl+L or auto-lock).
+        val locked = !screenModel.isMasterPasswordPresent()
+
+        LaunchedEffect(locked) {
+            if (locked) screenModel.clearVault() else screenModel.loadCredentials()
         }
 
-        Toaster(
-            state = toaster,
-            alignment = Alignment.TopEnd,
-            darkTheme = true,
-            showCloseButton = true,
-            richColors = true
-        )
-
-        SecVaultContentScreen(screenModel)
-
-        when (val state = secVaultState) {
-            is UiState.Loading -> LoadingScreen(backgroundColor = tertiary.copy(alpha = 0.8f))
-            is UiState.Success -> {
-                screenModel.clearError()
+        fun openEditor(edit: Boolean) {
+            val type = if (edit) FormType.MODIFIATION else FormType.CREATION
+            when (menu) {
+                DefaultMenuItem.PASSWORDS -> navigator?.push(PasswordMgntScreen(if (edit) selection.password else null, type))
+                DefaultMenuItem.CREDIT_CARD -> navigator?.push(CreditCardForm(if (edit) selection.creditCard else null, type))
+                DefaultMenuItem.NOTES -> navigator?.push(NoteForm(if (edit) selection.note else null, type))
             }
+        }
 
-            is UiState.Error -> {
-                LaunchedEffect(toaster) {
-                    toaster.show(
-                        message = state.message,
-                        type = ToastType.Error,
-                        duration = 5.seconds
-                    )
-                    screenModel.clearError()
+        fun signOut() {
+            screenModel.signOut()
+            navigator?.replaceAll(LoginScreen())
+        }
+
+        LaunchedEffect(locked) {
+            if (locked) return@LaunchedEffect
+            AppShortcuts.events.collect { shortcut ->
+                when (shortcut) {
+                    Shortcut.Search -> runCatching { searchFocus.requestFocus() }
+                    Shortcut.New -> if (!showDeleted) openEditor(edit = false)
+                    Shortcut.Save -> {}
                 }
             }
-
-            is UiState.Idle -> {}
         }
 
-        when {
-            masterPasswordDialogState.value -> {
-                MasterPasswordDialog(
-                    dialogState = masterPasswordDialogState,
-                    viewModel = screenModel
+        LaunchedEffect(warning) {
+            warning?.let {
+                toaster.show(message = it, type = ToastType.Warning, duration = 8.seconds)
+                screenModel.clearWarning()
+            }
+        }
+
+        Box(Modifier.fillMaxSize()) {
+            // While locked, the vault isn't composed at all; only the lock screen is.
+            if (locked) {
+                LockOverlay(screenModel, onSignOut = ::signOut)
+            } else Row(Modifier.fillMaxSize()) {
+                VaultSidebar(
+                    screenModel,
+                    onSettings = { navigator?.push(SettingScreen()) },
+                    onLock = { screenModel.lock() },
+                    onSignOut = ::signOut,
+                    onHealth = { navigator?.push(HealthScreen()) }
+                )
+                VaultList(screenModel, searchFocus, onNew = { openEditor(edit = false) })
+                VaultDetails(
+                    selection = selection,
+                    menu = menu,
+                    showDeleted = showDeleted,
+                    reuse = reuse,
+                    onFavorite = { selection.getId()?.let(screenModel::favorite) },
+                    onEdit = { openEditor(edit = true) },
+                    onDelete = {
+                        selection.getId()?.let(screenModel::delete)
+                        toaster.show("Moved to Recently deleted", type = ToastType.Normal, duration = 4.seconds)
+                    },
+                    onRestore = {
+                        selection.getId()?.let(screenModel::restore)
+                        toaster.show("Restored", type = ToastType.Success, duration = 3.seconds)
+                    },
+                    onPurge = { confirmPurge = true },
+                    onCopied = { label -> toaster.show("$label copied · clears in 30 s", type = ToastType.Success, duration = 3.seconds) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    autoTypeAvailable = autoType.isAvailable,
+                    onAutoType = {
+                        selection.password?.let { entry ->
+                            // Minimizing SecVault gives focus back to the window used before it; type there.
+                            Thread {
+                                autoType.typeIntoPreviousWindow(entry) {
+                                    javax.swing.SwingUtilities.invokeAndWait { WindowControls.minimize() }
+                                }.onFailure { error ->
+                                    javax.swing.SwingUtilities.invokeLater { WindowControls.bringToFront() }
+                                    toaster.show(error.message ?: "Auto-Type failed", type = ToastType.Error, duration = 5.seconds)
+                                }
+                            }.start()
+                        }
+                    }
                 )
             }
+
+            Toaster(state = toaster, alignment = Alignment.BottomEnd, darkTheme = true, showCloseButton = true, richColors = true)
+        }
+
+        if (confirmPurge) {
+            SvDialog(
+                title = "Delete \"${selection.getTitle()}\" forever?",
+                icon = Icons.Default.DeleteForever,
+                iconTint = SvColors.danger,
+                onDismiss = { confirmPurge = false },
+                actions = {
+                    SvButton("Cancel", onClick = { confirmPurge = false }, style = SvButtonStyle.Secondary)
+                    SvButton("Delete forever", style = SvButtonStyle.Danger, onClick = {
+                        confirmPurge = false
+                        selection.getId()?.let(screenModel::purge)
+                        toaster.show("Deleted forever", type = ToastType.Normal, duration = 3.seconds)
+                    })
+                }
+            ) {
+                Text(
+                    "This ${menu.noun()} is removed from the database and can't be restored.",
+                    style = SvType.body.copy(color = SvColors.textSecondary)
+                )
+            }
+        }
+
+        if (state is UiState.Error) {
+            LaunchedEffect(state) {
+                toaster.show(message = (state as UiState.Error).message, type = ToastType.Error, duration = 5.seconds)
+                screenModel.clearError()
+            }
+        } else if (state is UiState.Success) {
+            LaunchedEffect(state) { screenModel.clearError() }
         }
     }
 }

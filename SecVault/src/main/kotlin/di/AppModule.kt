@@ -8,10 +8,14 @@ import core.external.google.GoogleAuthManager
 import core.job.BackupJob
 import core.loadConfigs
 import core.security.AuthenticationManager
-import core.security.JwtService
+import core.security.EncryptionMigrationService
 import core.security.TwoFactorAuthenticationService
 import core.service.ExcelExportService
 import core.service.ExcelImportService
+import core.service.VaultMapper
+import core.autotype.AutoTypeService
+import repository.note.NoteRepository
+import repository.note.impl.NoteRepositoryImpl
 import org.koin.core.module.dsl.createdAtStart
 import org.koin.core.module.dsl.withOptions
 import org.koin.core.parameter.parametersOf
@@ -47,9 +51,9 @@ val appModule = module {
         createdAtStart()
     }
 
-    single { JwtService(get()) }
+    single { TwoFactorAuthenticationService() }
 
-    single { TwoFactorAuthenticationService(get()) }
+    single { EncryptionMigrationService(get()) }
 
     single {
         AuthenticationManager(
@@ -65,9 +69,13 @@ val appModule = module {
 
     single { GoogleAuthManager(get()) }
 
-    single { ExcelExportService(get(), get(), get()) }
+    single { VaultMapper(get()) }
 
-    single { ExcelImportService(get()) }
+    single { AutoTypeService(get(), get(), get()) }
+
+    single { ExcelExportService(get(), get(), get(), get(), get()) }
+
+    single { ExcelImportService(get(), get(), get()) }
 
     single { BackupJob(get(), get(), get(), get()) }
 
@@ -100,6 +108,12 @@ val repositoryModule = module {
             get { parametersOf(CreditCardRepository::class.java) })
     }
 
+    single<NoteRepository> {
+        NoteRepositoryImpl(
+            get(),
+            get { parametersOf(NoteRepository::class.java) })
+    }
+
     single<GoogleDriveConfigRepository> {
         GoogleDriveConfigRepositoryImpl(
             get(),
@@ -117,10 +131,12 @@ val viewModelModule = module {
 
     factory { RegisterScreenModel(get()) }
 
-    factory { ForgotPasswordScreenModel(get()) }
+    factory { HealthScreenModel(get(), get()) }
 
     factory {
         SecVaultScreenModel(
+            get(),
+            get(),
             get(),
             get(),
             get(),
@@ -135,12 +151,16 @@ val viewModelModule = module {
             get(),
             get(),
             get(),
+            get(),
+            get(),
             get()
         )
     }
 
     factory {
         SettingScreenModel(
+            get(),
+            get(),
             get(),
             get(),
             get(),

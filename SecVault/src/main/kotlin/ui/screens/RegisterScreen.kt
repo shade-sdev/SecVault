@@ -3,19 +3,14 @@ package ui.screens
 import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.painter.BitmapPainter
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.koin.koinScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import com.dokar.sonner.ToastType
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
-import core.models.Result
 import core.models.UiState
-import ui.components.LoadingScreen
 import ui.components.RegisterScreenContent
-import ui.components.dialog.QRCodeDialog
-import ui.theme.tertiary
 import viewmodel.RegisterScreenModel
 import kotlin.time.Duration
 
@@ -29,8 +24,6 @@ class RegisterScreen : Screen {
         val screenModel = koinScreenModel<RegisterScreenModel>()
         val registerState by screenModel.registerState.collectAsState()
         val toasterState = rememberToasterState()
-        val qrCodeDialogState = remember { mutableStateOf(false) }
-        val qrCodePainterState = remember { mutableStateOf<BitmapPainter?>(null) }
 
         Toaster(
             state = toasterState,
@@ -40,33 +33,14 @@ class RegisterScreen : Screen {
             richColors = true
         )
 
-        RegisterScreenContent(screenModel, navigator)
+        RegisterScreenContent(screenModel, navigator, registerState)
 
         when (val state = registerState) {
-            is UiState.Loading -> LoadingScreen(backgroundColor = tertiary.copy(alpha = 0.8f))
+            is UiState.Loading -> {} // The Create button shows progress.
             is UiState.Success -> {
-                LaunchedEffect(toasterState) {
-                    toasterState.show(
-                        message = "Successfully Registered",
-                        type = ToastType.Success,
-                        duration = Duration.INFINITE
-                    )
+                LaunchedEffect(state) {
                     screenModel.clearError()
-
-                    when (val qRCodeResult: Result<BitmapPainter> = screenModel.openQRCode(state.data)) {
-                        is Result.Success -> {
-                            qrCodeDialogState.value = true
-                            qrCodePainterState.value = qRCodeResult.data
-                        }
-
-                        is Result.Error -> {
-                            toasterState.show(
-                                message = "Could not generate QR Code",
-                                type = ToastType.Error,
-                                duration = Duration.INFINITE
-                            )
-                        }
-                    }
+                    navigator?.replaceAll(LoginScreen("Registered. Sign in with your Windows password."))
                 }
             }
 
@@ -82,16 +56,6 @@ class RegisterScreen : Screen {
             }
 
             is UiState.Idle -> {}
-        }
-
-        when {
-            qrCodeDialogState.value -> {
-                QRCodeDialog(
-                    qrCodeDialogState = qrCodeDialogState,
-                    bitmapPainter = qrCodePainterState.value!!,
-                    screenModel
-                )
-            }
         }
 
     }
