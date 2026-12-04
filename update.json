@@ -1,4 +1,6 @@
 {
   "Version": "0.7.0",
-  "DownloadUrl": "https://github.com/shade-sdev/SecVault/releases/download/0.7.0/SecVault.zip"
+  "DownloadUrl": "https://github.com/shade-sdev/SecVault/releases/download/0.7.0/SecVault.zip",
+  "Sha256": "392F9BC901A0E93706473EBD604BA256AC665678F4451DFF99A542EE33FF9607",
+  "Signature": "pwvoQnJkvRQms7Lwm8FIguD6IB9h9Ps0ydnYq3ffpRjMoWzYE7rqB+2O7P9RrhsFkeJB7+PCYGorCEfju1YjaA=="
 }

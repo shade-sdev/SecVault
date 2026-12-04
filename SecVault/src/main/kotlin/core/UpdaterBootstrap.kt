@@ -37,6 +37,8 @@ object UpdaterBootstrap {
 
         repeat(attempts) { attempt ->
             try {
+                // Installers may mark the updater read-only, and Windows won't replace a read-only file.
+                if (target.exists() && !target.canWrite()) target.setWritable(true)
                 Files.move(staged.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 logger.info("Installed the new updater.")
                 return true
