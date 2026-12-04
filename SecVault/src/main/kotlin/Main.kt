@@ -53,6 +53,15 @@ fun main() {
     val autoType = koin.get<AutoTypeService>()
     autoType.startHotkey()
 
+    // SSH agent integration: add keys after unlocking, remove them when the vault locks or the app exits.
+    val sshAgent = koin.get<core.ssh.SshAgentService>()
+    appState.addLockListener { unlocked ->
+        Thread({
+            if (unlocked) kotlinx.coroutines.runBlocking { sshAgent.addKeysOnUnlock() } else sshAgent.removeKeysOnLock()
+        }, "ssh-agent").apply { isDaemon = true }.start()
+    }
+    Runtime.getRuntime().addShutdownHook(Thread { sshAgent.removeKeysOnLock() })
+
     application {
         var mica by remember { mutableStateOf(false) }
         var composeWindow by remember { mutableStateOf<ComposeWindow?>(null) }

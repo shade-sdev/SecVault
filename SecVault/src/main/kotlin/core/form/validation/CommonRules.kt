@@ -141,5 +141,11 @@ val totpRule: ValidationRule = ValidationRule(
 /** Optional Auto-Type sequence; every {PLACEHOLDER} must be known. */
 val autoTypeRule: ValidationRule = ValidationRule(
     condition = { it.isBlank() || core.autotype.AutoTypeSequence.parse(it).isSuccess },
-    errorMessage = "Unknown placeholder. Use {USERNAME}, {PASSWORD}, {TOTP}, {TAB}, {ENTER} or {DELAY 500}"
+    errorMessage = "Unknown placeholder. Use {USERNAME}, {PASSWORD}, {TOTP}, {S:Field name}, {TAB}, {ENTER} or {DELAY 500}"
+)
+
+/** Optional expiry date, yyyy-MM-dd. */
+val expiresRule: ValidationRule = ValidationRule(
+    condition = { it.isBlank() || runCatching { java.time.LocalDate.parse(it.trim()) }.isSuccess },
+    errorMessage = "Use the format yyyy-MM-dd, for example 2027-06-30"
 )

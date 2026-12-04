@@ -40,7 +40,7 @@ class RegisterScreen : Screen {
             is UiState.Success -> {
                 LaunchedEffect(state) {
                     screenModel.clearError()
-                    navigator?.replaceAll(LoginScreen("Registered. Sign in with your Windows password."))
+                    navigator?.replaceAll(LoginScreen("Registered. Sign in with your ${core.platform.Platform.name} password."))
                 }
             }
 

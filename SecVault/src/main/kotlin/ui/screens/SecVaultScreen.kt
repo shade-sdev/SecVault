@@ -1,5 +1,13 @@
 package ui.screens
 
+import androidx.compose.runtime.rememberCoroutineScope
+
+import kotlinx.coroutines.Dispatchers
+
+import kotlinx.coroutines.withContext
+
+import kotlinx.coroutines.launch
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,7 +53,14 @@ class SecVaultScreen : Screen {
         val menu by screenModel.selectedMenuItem.collectAsState()
         val showDeleted by screenModel.showDeleted.collectAsState()
         val reuse by screenModel.passwordReuse.collectAsState()
+        val history by screenModel.history.collectAsState()
+        val attachments by screenModel.attachments.collectAsState()
+        val sshAgent = remember { org.koin.java.KoinJavaComponent.getKoin().get<core.ssh.SshAgentService>() }
         val toaster = rememberToasterState()
+        val uiScope = rememberCoroutineScope()
+        fun notify(message: String) {
+            uiScope.launch { toaster.show(message, type = ToastType.Normal, duration = 4.seconds) }
+        }
         val searchFocus = remember { FocusRequester() }
         val autoType = remember { org.koin.java.KoinJavaComponent.getKoin().get<core.autotype.AutoTypeService>() }
         var confirmPurge by remember { mutableStateOf(false) }
@@ -118,6 +133,25 @@ class SecVaultScreen : Screen {
                         toaster.show("Restored", type = ToastType.Success, duration = 3.seconds)
                     },
                     onPurge = { confirmPurge = true },
+                    history = history,
+                    attachments = attachments,
+                    onAddAttachment = { selection.getId()?.let { id -> screenModel.addAttachment(id, ::notify) } },
+                    onSaveAttachment = { file -> screenModel.saveAttachment(file.id, file.name, ::notify) },
+                    onDeleteAttachment = { file -> selection.getId()?.let { id -> screenModel.deleteAttachment(id, file.id) } },
+                    onSshAdd = {
+                        selection.password?.let { entry ->
+                            uiScope.launch { notify(withContext(Dispatchers.IO) { sshAgent.add(entry) }) }
+                        }
+                    },
+                    onSshRemove = {
+                        selection.password?.let { entry ->
+                            uiScope.launch { notify(withContext(Dispatchers.IO) { sshAgent.remove(entry) }) }
+                        }
+                    },
+                    onRestoreVersion = { versionId ->
+                        selection.getId()?.let { screenModel.restoreVersion(it, versionId) }
+                        toaster.show("Earlier version restored", type = ToastType.Success, duration = 3.seconds)
+                    },
                     onCopied = { label -> toaster.show("$label copied · clears in 30 s", type = ToastType.Success, duration = 3.seconds) },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     autoTypeAvailable = autoType.isAvailable,

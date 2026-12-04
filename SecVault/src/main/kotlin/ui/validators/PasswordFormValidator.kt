@@ -62,6 +62,31 @@ fun passwordFormValidator(password: PasswordView?): FormValidator {
                     value = mutableStateOf(password?.autoType ?: "")
                 )
             ).addField(
+                PasswordFormFieldName.NOTES, FormField(
+                    validator = Validator(),
+                    value = mutableStateOf(password?.notes ?: "")
+                )
+            ).addField(
+                PasswordFormFieldName.EXPIRES, FormField(
+                    validator = Validator().addRule(expiresRule),
+                    value = mutableStateOf(password?.expires?.toString() ?: "")
+                )
+            ).addField(
+                PasswordFormFieldName.GROUP, FormField(
+                    validator = Validator(),
+                    value = mutableStateOf(password?.group ?: "")
+                )
+            ).addField(
+                PasswordFormFieldName.TAGS, FormField(
+                    validator = Validator(),
+                    value = mutableStateOf(password?.tags?.joinToString(", ") ?: "")
+                )
+            ).addField(
+                PasswordFormFieldName.ICON, FormField(
+                    validator = Validator(),
+                    value = mutableStateOf(password?.icon ?: "")
+                )
+            ).addField(
                 PasswordFormFieldName.PASSWORD_CATEGORY, FormField(
                     validator = Validator(),
                     value = mutableStateOf(password?.category ?: "")
@@ -87,7 +112,12 @@ fun passwordFormValidator(password: PasswordView?): FormValidator {
     return validator
 }
 
-fun toPasswordDto(formValidator: FormValidator, user: User): PasswordDto {
+fun toPasswordDto(
+    formValidator: FormValidator,
+    user: User,
+    customFieldsJson: String? = null,
+    sshAgentJson: String? = null
+): PasswordDto {
     return PasswordDto(
         formValidator.getField(PasswordFormFieldName.USERNAME)?.value?.value,
         formValidator.getField(PasswordFormFieldName.EMAIL)?.value?.value,
@@ -98,7 +128,14 @@ fun toPasswordDto(formValidator: FormValidator, user: User): PasswordDto {
         formValidator.getField(PasswordFormFieldName.PASSWORD_CATEGORY)?.value?.value?.takeIf { it.isNotEmpty() },
         user,
         totp = formValidator.getField(PasswordFormFieldName.TOTP)?.value?.value?.takeIf { it.isNotBlank() },
-        autoType = formValidator.getField(PasswordFormFieldName.AUTO_TYPE)?.value?.value?.takeIf { it.isNotBlank() }
+        autoType = formValidator.getField(PasswordFormFieldName.AUTO_TYPE)?.value?.value?.takeIf { it.isNotBlank() },
+        notes = formValidator.getField(PasswordFormFieldName.NOTES)?.value?.value?.takeIf { it.isNotBlank() },
+        expires = formValidator.getField(PasswordFormFieldName.EXPIRES)?.value?.value?.trim()?.takeIf { it.isNotEmpty() },
+        customFields = customFieldsJson,
+        groupPath = formValidator.getField(PasswordFormFieldName.GROUP)?.value?.value?.takeIf { it.isNotBlank() },
+        tags = formValidator.getField(PasswordFormFieldName.TAGS)?.value?.value?.takeIf { it.isNotBlank() },
+        entryIcon = formValidator.getField(PasswordFormFieldName.ICON)?.value?.value?.takeIf { it.isNotBlank() },
+        sshAgent = sshAgentJson
     )
 }
 
@@ -112,4 +149,9 @@ enum class PasswordFormFieldName(val fieldName: String) : FormFieldName {
     PASSWORD_CATEGORY("Password Category"),
     TOTP("TOTP"),
     AUTO_TYPE("Auto-Type sequence"),
+    NOTES("Notes"),
+    EXPIRES("Expires"),
+    GROUP("Group"),
+    TAGS("Tags"),
+    ICON("Icon"),
 }

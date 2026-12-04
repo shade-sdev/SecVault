@@ -51,7 +51,7 @@ class HealthScreen : Screen {
                 SvIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = { navigator?.pop() })
                 Column(Modifier.weight(1f)) {
                     Text("Password health", style = SvType.headline.copy(color = SvColors.textPrimary))
-                    Text("Weak, reused, old and breached logins", style = SvType.caption.copy(color = SvColors.textMuted))
+                    Text("Weak, reused, old, expired and breached logins", style = SvType.caption.copy(color = SvColors.textMuted))
                 }
                 SvButton(
                     if (report?.breachesChecked == true) "Check again" else "Check for breaches",
@@ -135,6 +135,7 @@ private fun Summary(report: PasswordHealth.Report) {
             if (report.breachesChecked) report.count(PasswordHealth.Kind.BREACHED).toString() else "–", SvColors.danger)
         Stat(Modifier.weight(1f), Icons.Default.ContentCopy, "Reused", report.count(PasswordHealth.Kind.REUSED).toString(), SvColors.warning)
         Stat(Modifier.weight(1f), Icons.Default.GppMaybe, "Weak", report.count(PasswordHealth.Kind.WEAK).toString(), SvColors.warning)
+        Stat(Modifier.weight(1f), Icons.Default.EventBusy, "Expired", report.count(PasswordHealth.Kind.EXPIRED).toString(), SvColors.danger)
         Stat(Modifier.weight(1f), Icons.Default.History, "Old", report.count(PasswordHealth.Kind.OLD).toString(), SvColors.textSecondary)
     }
 }
@@ -164,7 +165,7 @@ private fun IssueRow(issue: PasswordHealth.Issue, onFix: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.xs)) {
                     issue.kinds.forEach { kind ->
                         val (color, container) = when (kind) {
-                            PasswordHealth.Kind.BREACHED -> SvColors.danger to SvColors.dangerContainer
+                            PasswordHealth.Kind.BREACHED, PasswordHealth.Kind.EXPIRED -> SvColors.danger to SvColors.dangerContainer
                             PasswordHealth.Kind.OLD -> SvColors.textSecondary to SvColors.hover
                             else -> SvColors.warning to SvColors.warningContainer
                         }
@@ -172,6 +173,7 @@ private fun IssueRow(issue: PasswordHealth.Issue, onFix: () -> Unit) {
                             PasswordHealth.Kind.BREACHED -> "Breached ${"%,d".format(issue.breachCount ?: 0)}×"
                             PasswordHealth.Kind.REUSED -> "Reused in ${issue.reusedWith} other${if (issue.reusedWith == 1) "" else "s"}"
                             PasswordHealth.Kind.WEAK -> "Weak (${issue.strength}%)"
+                            PasswordHealth.Kind.EXPIRED -> "Expired ${issue.entry.expires}"
                             PasswordHealth.Kind.OLD -> kind.label
                         }
                         SvBadge(text, color, container)

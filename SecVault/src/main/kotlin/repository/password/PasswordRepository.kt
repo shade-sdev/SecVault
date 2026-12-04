@@ -9,13 +9,31 @@ import java.util.*
  */
 interface PasswordRepository {
 
+    companion object {
+        /** Versions kept per entry, like KeePassXC's default. */
+        const val HISTORY_LIMIT = 10
+
+        /** Largest file that can be attached to a login. */
+        const val MAX_ATTACHMENT_BYTES = 25L * 1024 * 1024
+    }
+
     suspend fun findById(id: UUID, includeDeleted: Boolean = false): Result<Password>
 
     suspend fun findAllByUserId(userId: UUID, includeDeleted: Boolean = false): Result<List<Password>>
 
     suspend fun save(password: PasswordDto): Result<Boolean>
 
+    /** Updates the entry and keeps its previous values in its history (the last [HISTORY_LIMIT] versions). */
     suspend fun update(id: UUID, user: String, password: PasswordDto): Result<Boolean>
+
+    /** Earlier versions of the entry, newest first. */
+    suspend fun findHistory(id: UUID): Result<List<PasswordHistory>>
+
+    /** Puts the values of an earlier version back (the current values go into the history). */
+    suspend fun restoreVersion(id: UUID, historyId: UUID, user: String): Result<Boolean>
+
+    /** Forgets the entry's earlier versions. */
+    suspend fun clearHistory(id: UUID): Result<Boolean>
 
     suspend fun favorite(id: UUID, user: String): Result<Boolean>
 
@@ -33,5 +51,17 @@ interface PasswordRepository {
      * or null when the user has no encrypted data yet.
      */
     suspend fun findFirstEncryptedField(userId: UUID): Result<String?>
+
+    /** Attachments of a login, oldest first. Names and data stay encrypted. */
+    suspend fun findAttachments(id: UUID): Result<List<PasswordAttachment>> = Result.Error("Attachments are not supported.")
+
+    /** Adds an attachment; [name] and [data] must already be encrypted. [size] is the plain size in bytes. */
+    suspend fun addAttachment(id: UUID, name: String, size: Long, data: ByteArray, user: String): Result<UUID> =
+        Result.Error("Attachments are not supported.")
+
+    /** The encrypted contents of an attachment. */
+    suspend fun attachmentData(attachmentId: UUID): Result<ByteArray> = Result.Error("Attachments are not supported.")
+
+    suspend fun deleteAttachment(attachmentId: UUID, user: String): Result<Boolean> = Result.Error("Attachments are not supported.")
 
 }

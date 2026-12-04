@@ -18,9 +18,27 @@ object AppPaths {
             ?: File("").absoluteFile
     }
 
+    /**
+     * Where the database and settings live. On Windows (and in development) that's [baseDir], as before. An
+     * installed macOS or Linux app can't write to its own folder (/Applications, /opt), so it uses the user's
+     * data folder: ~/Library/Application Support/SecVault or ~/.local/share/SecVault.
+     */
+    val dataDir: File by lazy {
+        val packaged = System.getProperty("jpackage.app-path") != null
+        val os = System.getProperty("os.name").orEmpty()
+        when {
+            !packaged || os.startsWith("Windows") -> baseDir
+            os.startsWith("Mac") -> File(System.getProperty("user.home"), "Library/Application Support/SecVault")
+            else -> File(
+                System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: (System.getProperty("user.home") + "/.local/share"),
+                "SecVault"
+            )
+        }.also { it.mkdirs() }
+    }
+
     fun resolve(path: String): File {
         val file = File(path)
-        return if (file.isAbsolute) file else File(baseDir, path)
+        return if (file.isAbsolute) file else File(dataDir, path)
     }
 
     /**

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -100,6 +102,24 @@ fun VaultList(
                 }
                 SortMenu(sort.value, sortItems.map { it to it.value }) { screenModel.selectSortItem(it) }
             }
+            val tags by screenModel.tags.collectAsState()
+            val selectedTag by screenModel.selectedTag.collectAsState()
+            val selectedGroup by screenModel.selectedGroup.collectAsState()
+            if (menu == core.models.DefaultMenuItem.PASSWORDS && !showDeleted && (tags.isNotEmpty() || selectedGroup != null)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(start = SvSpace.lg, end = SvSpace.lg, bottom = SvSpace.sm),
+                    horizontalArrangement = Arrangement.spacedBy(SvSpace.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    selectedGroup?.let { group ->
+                        SvChip("In $group  ✕", selected = true, onClick = { screenModel.selectGroup(null) })
+                    }
+                    tags.forEach { tag ->
+                        SvChip("#$tag", selected = tag.equals(selectedTag, ignoreCase = true), onClick = { screenModel.selectTag(tag) })
+                    }
+                }
+            }
             SvDivider()
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -167,8 +187,8 @@ private fun VaultRow(entry: VaultListEntry, selected: Boolean, onClick: () -> Un
         ) {
             SvAvatar(
                 entry.title, size = 44.dp,
-                icon = if (!entry.readable) Icons.Default.Warning else null,
-                iconTint = SvColors.warning
+                icon = if (!entry.readable) Icons.Default.Warning else EntryIcons.forKey(entry.icon),
+                iconTint = if (!entry.readable) SvColors.warning else SvColors.highlight
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SvSpace.xxs)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.xs + 2.dp)) {
@@ -180,7 +200,8 @@ private fun VaultRow(entry: VaultListEntry, selected: Boolean, onClick: () -> Un
                     if (entry.favorite) Icon(Icons.Default.Star, "Favorite", tint = SvColors.highlight, modifier = Modifier.size(14.dp))
                 }
                 Text(
-                    if (entry.readable) entry.description.ifBlank { " " } else "Can't be decrypted with this master password",
+                    if (!entry.readable) "Can't be decrypted with this master password"
+                    else listOfNotNull(entry.description.ifBlank { null }, entry.group.ifBlank { null }).joinToString("  ·  ").ifBlank { " " },
                     style = SvType.body.copy(color = if (entry.readable) SvColors.textSecondary else SvColors.warning),
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )

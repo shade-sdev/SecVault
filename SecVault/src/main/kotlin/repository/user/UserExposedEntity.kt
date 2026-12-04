@@ -15,6 +15,14 @@ object UsersTable : AuditableTable(name = "users") {
     val kdfIterations: Column<Int?> = integer("kdf_iterations").nullable()
     val keyCheck: Column<String?> = text("key_check").nullable()
     val vaultFormat: Column<Int?> = integer("vault_format").nullable()
+    val kdf: Column<String?> = text("kdf").nullable()
+    val kdfMemoryKib: Column<Int?> = integer("kdf_memory_kib").nullable()
+    val kdfParallelism: Column<Int?> = integer("kdf_parallelism").nullable()
+    val keyFileRequired: Column<Boolean> = bool("key_file_required").default(false)
+    val autoLockMinutes: Column<Int?> = integer("auto_lock_minutes").nullable()
+    val lockOnSessionLock: Column<Boolean> = bool("lock_on_session_lock").default(true)
+    val yubikeySlot: Column<Int?> = integer("yubikey_slot").nullable()
+    val yubikeyChallenge: Column<String?> = text("yubikey_challenge").nullable()
 }
 
 class User(id: EntityID<UUID>) : UUIDEntity(id) {
@@ -27,6 +35,14 @@ class User(id: EntityID<UUID>) : UUIDEntity(id) {
     var kdfIterations by UsersTable.kdfIterations
     var keyCheck by UsersTable.keyCheck
     var vaultFormat by UsersTable.vaultFormat
+    var kdf by UsersTable.kdf
+    var kdfMemoryKib by UsersTable.kdfMemoryKib
+    var kdfParallelism by UsersTable.kdfParallelism
+    var keyFileRequired by UsersTable.keyFileRequired
+    var autoLockMinutes by UsersTable.autoLockMinutes
+    var lockOnSessionLock by UsersTable.lockOnSessionLock
+    var yubikeySlot by UsersTable.yubikeySlot
+    var yubikeyChallenge by UsersTable.yubikeyChallenge
 
     var creationDateTime by UsersTable.creationDateTime
     var createdBy by UsersTable.createdBy

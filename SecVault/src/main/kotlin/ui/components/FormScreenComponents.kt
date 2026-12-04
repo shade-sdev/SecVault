@@ -61,7 +61,7 @@ fun AuthLayout(content: @Composable ColumnScope.() -> Unit) {
                     style = SvType.display.copy(color = SvColors.textPrimary, fontSize = 30.sp, lineHeight = 38.sp),
                     modifier = Modifier.widthIn(max = 420.dp)
                 )
-                Feature(Icons.Default.Shield, "Windows sign-in", "Unlock with the account you already use.")
+                Feature(Icons.Default.Shield, "${core.platform.Platform.name} sign-in", "Unlock with the account you already use.")
                 Feature(Icons.Default.Lock, "End-to-end encrypted", "AES-256 with a key only your master password opens.")
                 Feature(Icons.Default.CloudDone, "Encrypted backups", "One password-protected file in your Google Drive.")
             }
@@ -168,10 +168,11 @@ fun LoginScreenContent(
     LaunchedEffect(Unit) { runCatching { passwordFocus.requestFocus() } }
 
     AuthLayout {
-        AuthHeader("Welcome back", "Sign in with your Windows account, then unlock your vault.")
-        ValidatedField(formValidator, LoginFormFieldName.USERNAME, "Windows username", Icons.Default.Person,
+        AuthHeader("Welcome back", "Sign in with your ${core.platform.Platform.name} account, then unlock your vault.")
+        VaultSwitcher()
+        ValidatedField(formValidator, LoginFormFieldName.USERNAME, "${core.platform.Platform.name} username", Icons.Default.Person,
             helper = "user, DOMAIN\\user or you@outlook.com", onSubmit = ::submit)
-        ValidatedField(formValidator, LoginFormFieldName.PASSWORD, "Windows password", Icons.Default.Key,
+        ValidatedField(formValidator, LoginFormFieldName.PASSWORD, "${core.platform.Platform.name} password", Icons.Default.Key,
             isPassword = true, focusRequester = passwordFocus, onSubmit = ::submit)
         ValidatedField(formValidator, LoginFormFieldName.MASTER_PASSWORD, "Master password", Icons.Default.Lock,
             isPassword = true, helper = "Encrypts your vault. It is never stored.", onSubmit = ::submit)
@@ -208,13 +209,14 @@ fun RegisterScreenContent(
     }
 
     AuthLayout {
-        AuthHeader("Create your vault", "Link SecVault to your Windows account. You'll set a master password when you first sign in.")
-        ValidatedField(formValidator, RegisterFieldName.USERNAME, "Windows username", Icons.Default.Person,
+        AuthHeader("Create your vault", "Link SecVault to your ${core.platform.Platform.name} account. You'll set a master password when you first sign in.")
+        VaultSwitcher()
+        ValidatedField(formValidator, RegisterFieldName.USERNAME, "${core.platform.Platform.name} username", Icons.Default.Person,
             helper = "user, DOMAIN\\user or you@outlook.com", onSubmit = ::submit)
         ValidatedField(formValidator, RegisterFieldName.EMAIL, "Email", Icons.Default.Email,
             helper = "Backups are shared with this address.", onSubmit = ::submit)
-        ValidatedField(formValidator, RegisterFieldName.PASSWORD, "Windows password", Icons.Default.Key,
-            isPassword = true, helper = "Checked with Windows; SecVault doesn't store it.", onSubmit = ::submit)
+        ValidatedField(formValidator, RegisterFieldName.PASSWORD, "${core.platform.Platform.name} password", Icons.Default.Key,
+            isPassword = true, helper = "Checked with ${core.platform.Platform.name}; SecVault doesn't store it.", onSubmit = ::submit)
         SvButton(
             text = "Create account",
             icon = Icons.Default.PersonAdd,

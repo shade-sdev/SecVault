@@ -11,12 +11,13 @@ import java.time.LocalDateTime
 import java.util.*
 
 /**
- * Password health report: weak, reused, old and (optionally) breached passwords.
+ * Password health report: weak, reused, old, expired and (optionally) breached passwords.
  */
 object PasswordHealth {
 
     enum class Kind(val label: String) {
         BREACHED("Found in a data breach"),
+        EXPIRED("Past its expiry date"),
         REUSED("Reused"),
         WEAK("Weak"),
         OLD("Not changed in over a year"),
@@ -53,6 +54,7 @@ object PasswordHealth {
             val breachCount = breaches?.get(entry.id)
             val kinds = buildSet {
                 if (breachCount != null && breachCount > 0) add(Kind.BREACHED)
+                if (entry.isExpired(now.toLocalDate())) add(Kind.EXPIRED)
                 if (reusedWith > 0) add(Kind.REUSED)
                 if (strength < 50) add(Kind.WEAK)
                 if (entry.updated.isBefore(now.minusDays(OLD_AFTER_DAYS))) add(Kind.OLD)

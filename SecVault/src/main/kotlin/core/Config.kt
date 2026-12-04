@@ -41,12 +41,13 @@ fun loadConfigs(): Config {
         }
 
         "prod" -> {
-            val profileFile = AppPaths.resolve("application-prod.yaml")
-            if (profileFile.exists()) {
-                Files.readString(profileFile.toPath())
-            } else {
-                throw IllegalArgumentException("Profile configuration not found: ${profileFile.absolutePath}")
-            }
+            // Next to the database first, then next to the app (Windows ships it there), then the built-in copy
+            // (macOS and Linux packages, whose app folder isn't writable).
+            val profileFile = listOf(AppPaths.resolve("application-prod.yaml"), java.io.File(AppPaths.baseDir, "application-prod.yaml"))
+                .firstOrNull { it.exists() }
+            profileFile?.let { Files.readString(it.toPath()) }
+                ?: Config::class.java.classLoader.getResourceAsStream("application-prod.yaml")?.bufferedReader()?.use { it.readText() }
+                ?: throw IllegalArgumentException("Profile configuration not found: ${AppPaths.resolve("application-prod.yaml").absolutePath}")
         }
 
         else -> throw IllegalArgumentException("Invalid profile: $activeProfile")

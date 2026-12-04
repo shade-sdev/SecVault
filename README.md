@@ -1,6 +1,7 @@
 # SecVault
 
-A Windows desktop password and credit card vault built with Kotlin and Compose for Desktop, plus a small .NET updater.
+A desktop password vault for Windows, macOS and Linux, built with Kotlin and Compose for Desktop, plus a small .NET
+updater for Windows. See [SECURITY.md](SECURITY.md) for the security design and threat model.
 
 ## Repository layout
 
@@ -9,7 +10,7 @@ A Windows desktop password and credit card vault built with Kotlin and Compose f
 | `SecVault/` | The desktop app (Kotlin, Compose for Desktop, Exposed + SQLite, Koin, Voyager). |
 | `SecVaultUpdater/` | Avalonia (.NET 9) updater that downloads and installs new releases. |
 | `update.json` | Version info for updaters older than 0.6.1; newer ones read it from the latest release. |
-| `.github/workflows/build.yml` | Builds and tests on Windows; releases automatically when the version is bumped. |
+| `.github/workflows/build.yml` | Builds and tests on Windows, macOS and Linux; releases automatically when the version is bumped. |
 
 App code (`SecVault/src/main/kotlin`) follows MVVM:
 
@@ -23,15 +24,24 @@ Database migrations live in `SecVault/src/main/resources/db/migration` and run w
 
 ## Security model
 
-- **Sign-in** uses your Windows account (`LogonUser`): `user`, `DOMAIN\user` or `user@domain`. Use the account
-  password; Windows Hello PINs can't be verified this way. Nothing is remembered between launches.
+- **Sign-in** uses your operating system account. On Windows (`LogonUser`): `user`, `DOMAIN\user` or
+  `user@domain`, with the account password (Windows Hello PINs can't be verified this way). On macOS and Linux
+  (PAM): the account you're signed in with. Nothing is remembered between launches.
 - **Vault encryption**: every stored field of passwords, credit cards and notes is encrypted with AES-256-GCM
   (names, usernames, emails, websites, categories, card numbers, CVCs, PINs, expiry dates, card notes, note titles and
-  bodies). The key is derived from your master password with PBKDF2-HMAC-SHA256 (600,000 iterations) and a random
-  per-user salt, and a stored key check verifies the master password. Older vaults are upgraded automatically the
-  first time the master password is entered.
-- **Auto-lock**: the key is wiped from memory after 10 minutes without keyboard or mouse input, or with the lock
-  button. Copied values are cleared from the clipboard after 30 seconds.
+  bodies, plus login notes, expiry dates, custom fields and history). The key is derived from your master password
+  with Argon2id (64 MiB, 3 passes, 4 lanes, as in KeePassXC) and a random per-user salt, and a stored key check
+  verifies the master password. Older vaults (PBKDF2 or earlier formats) are upgraded automatically the first time
+  the master password is entered.
+- **Key file** (optional): a second factor. Unlocking then needs both the master password and the file, which is mixed
+  into Argon2id as its secret input. Any file works; Settings can create a random one. Keep a backup of it.
+- **YubiKey** (optional): HMAC-SHA1 challenge-response, as in KeePassXC. The response is mixed into Argon2id's secret
+  input, so the vault can't be opened without the key. Needs [YubiKey Manager](https://www.yubico.com/support/download/yubikey-manager/)
+  (`ykman`) and a slot programmed with `ykman otp chalresp --generate --touch 2`. Program a second YubiKey with the
+  same secret as a backup.
+- **Auto-lock**: the key is wiped from memory after an idle time you choose (1 minute to 1 hour, or never), when
+  Windows locks, sleeps or hibernates, or with the lock button. Open editors close when the vault locks. Copied values
+  are cleared from the clipboard after 30 seconds.
 - **Backups** go to Google Drive through a service account using only the `drive.file` scope. The backup folder holds a
   single file, `SecVault_Backup.xlsx`, password-protected (AES-256) with your master password and shared only with
   the email you confirm in Settings. Each backup rewrites that file to match the vault (deleted entries drop out);
@@ -49,10 +59,31 @@ Database migrations live in `SecVault/src/main/resources/db/migration` and run w
 - **Auto-Type**: press **Ctrl+Alt+A** in any app or browser and SecVault types the matching login (matched by window
   title against the login's website or name). Several matches open a picker. Each login can have its own sequence,
   e.g. `{USERNAME}{TAB}{PASSWORD}{ENTER}` (default), `{USERNAME}{ENTER}{DELAY 1000}{PASSWORD}{ENTER}`, or include
-  `{TOTP}`. The keyboard button on a login types it into the window you were using before SecVault.
-- **Password health**: weak, reused and old passwords, plus an optional Have I Been Pwned breach check that sends
-  only the first 5 characters of each password's SHA-1 hash.
-- **Password generator**, master password change, encrypted Google Drive backup, Excel import/export.
+  `{TOTP}`, `{NOTES}` or a custom field as `{S:Field name}`. The keyboard button on a login types it into the window
+  you were using before SecVault.
+- **Notes, expiry dates and custom fields** on logins. Custom fields can be hidden like passwords (security answers,
+  PINs, account numbers).
+- **History**: each edit keeps the previous version of the login (last 10). Restore any of them from the details pane.
+- **Password health**: weak, reused, old and expired passwords, plus an optional Have I Been Pwned breach check that
+  sends only the first 5 characters of each password's SHA-1 hash.
+- **Import/export**: CSV from KeePassXC, Bitwarden, Chrome, Edge or Firefox; CSV export in KeePassXC's layout
+  (unencrypted, so delete it after importing); Excel export protected with the master password.
+- **Groups, tags and icons**: nested groups (`Work/Servers`) in the sidebar, tags as filter chips, and an icon per
+  login. They round-trip through KeePassXC files.
+- **Attachments**: files up to 25 MB on a login, encrypted like every other field.
+- **SSH agent**: attach an OpenSSH private key to a login and SecVault adds it to the system SSH agent when the vault
+  unlocks and removes it when it locks (KeePassXC's KeeAgent behaviour). Ed25519, RSA and ECDSA keys, plain or
+  passphrase-protected. On Windows, enable and start the *OpenSSH Authentication Agent* service
+  (`Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent` as administrator); on macOS
+  and Linux the agent from `SSH_AUTH_SOCK` is used.
+- **Passkeys**: stored in KeePassXC's format, so they move between the two through KDBX files, and shown in the
+  details pane. Signing in to websites with them needs the browser extension, which isn't available yet.
+- **KeePass files**: import and export KDBX 4 databases (password, key file or both), compatible with KeePassXC.
+- **Multiple vaults**: create or open other vault files from the vault menu on the sign-in screen or in Settings;
+  each has its own account and master password.
+- **Password and passphrase generator**: random passwords, or 4–12 word passphrases from the EFF long word list
+  with an entropy estimate.
+- Master password, key file and YubiKey changes, encrypted Google Drive backup.
 
 ## Keyboard shortcuts
 
@@ -76,8 +107,15 @@ Requirements: JDK 17+, and the .NET 9 SDK for the updater.
 ```bash
 cd SecVault
 ./gradlew run                 # run in development (uses application-dev.yaml)
-./gradlew releaseAppImage     # packaged app in build/compose/binaries/main/app/SecVault
+./gradlew releaseAppImage     # Windows: packaged app in build/compose/binaries/main/app/SecVault
+./gradlew packageDmg          # macOS: DMG in build/compose/binaries/main/dmg
+./gradlew packageDeb          # Linux: DEB in build/compose/binaries/main/deb
 ```
+
+Packaged macOS and Linux apps keep their database in `~/Library/Application Support/SecVault` or
+`~/.local/share/SecVault`, because the installed app's folder isn't writable. Auto-Type and locking with the OS
+screen lock are Windows-only, and in-app updates are Windows-only: macOS and Linux users install new versions
+from the release page.
 
 Build the updater first if you want it included in the packaged app:
 
@@ -126,3 +164,10 @@ Versions before 0.6.0 opened `secvault.db` from the working directory. On first 
 
 The release ships the updater as `SecVaultUpdater.new.exe` (an installed updater can't overwrite its own running
 `.exe`); SecVault moves it over `SecVaultUpdater.exe` the next time it starts.
+
+## Credits
+
+The passphrase generator uses the [EFF long word list](https://www.eff.org/dice) by the Electronic Frontier
+Foundation, licensed under [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/). KDBX support uses
+[kotpass](https://github.com/keemobile/kotpass) (MIT) and macOS/Linux sign-in uses
+[libpam4j](https://github.com/kohsuke/libpam4j) (MIT).

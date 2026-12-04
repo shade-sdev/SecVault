@@ -19,6 +19,8 @@ val googleDriveApi: String by project
 val googleAuthLibrary: String by project
 val apachePoiApi: String by project
 val jnaVersion: String by project
+val bouncyCastleVersion: String by project
+val kotpassVersion: String by project
 
 val applicationName: String by project
 val applicationVersion: String by project
@@ -44,15 +46,15 @@ dependencies {
     implementation(compose.materialIconsExtended)
     implementation(compose.material3)
 
-    implementation("cafe.adriel.voyager", "voyager-navigator", voyagerVersion)
-    implementation("cafe.adriel.voyager", "voyager-transitions", voyagerVersion)
-    implementation("cafe.adriel.voyager", "voyager-screenmodel", voyagerVersion)
+    implementation("cafe.adriel.voyager:voyager-navigator:$voyagerVersion")
+    implementation("cafe.adriel.voyager:voyager-transitions:$voyagerVersion")
+    implementation("cafe.adriel.voyager:voyager-screenmodel:$voyagerVersion")
     implementation("cafe.adriel.voyager", "voyager-koin", voyagerVersion)
-    implementation("org.jetbrains.kotlinx", "kotlinx-coroutines-swing", coroutineVersion)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:$coroutineVersion")
 
-    implementation("io.insert-koin", "koin-core", koinVersion)
-    implementation("io.insert-koin", "koin-compose", koinVersion)
-    implementation("io.insert-koin", "koin-logger-slf4j", koinVersion)
+    implementation("io.insert-koin:koin-core:$koinVersion")
+    implementation("io.insert-koin:koin-compose:$koinVersion")
+    implementation("io.insert-koin:koin-logger-slf4j:$koinVersion")
 
     implementation("org.flywaydb", "flyway-core", flywayVersion)
     implementation("org.xerial", "sqlite-jdbc", sqliteVersion)
@@ -84,10 +86,26 @@ dependencies {
 
     implementation("net.java.dev.jna", "jna", jnaVersion)
     implementation("net.java.dev.jna", "jna-platform", jnaVersion)
+    // Account sign-in on macOS and Linux (PAM); Windows uses LogonUser through JNA.
+    implementation("org.kohsuke", "libpam4j", "1.11")
+
+    // Argon2id key derivation.
+    implementation("org.bouncycastle", "bcprov-jdk18on", bouncyCastleVersion)
+    // KeePass (KDBX 3.1/4.x) files, for import/export compatible with KeePassXC.
+    implementation("app.keemobile", "kotpass", kotpassVersion)
+    implementation("com.squareup.okio", "okio", "3.9.0")
 
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter", "junit-jupiter", "5.10.2")
     testRuntimeOnly("org.junit.platform", "junit-platform-launcher")
+}
+
+// The packaged app runs with the prod profile (jvmArgs below), which reads application-prod.yaml next to the exe.
+// `gradlew run` (and IntelliJ's Gradle "run") is a dev run: use the dev profile and dev.db instead.
+tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
+    doFirst {
+        jvmArgs = jvmArgs.orEmpty().filterNot { it.startsWith("-Dapp.profile=") } + "-Dapp.profile=dev"
+    }
 }
 
 tasks.test {
@@ -106,7 +124,8 @@ compose.desktop {
 
         nativeDistributions {
             includeAllModules = true
-            targetFormats(TargetFormat.AppImage)
+            // AppImage is the Windows release (a folder zipped by CI). Dmg is built on macOS and Deb on Linux.
+            targetFormats(TargetFormat.AppImage, TargetFormat.Dmg, TargetFormat.Deb)
 
             packageName = applicationName
             packageVersion = applicationVersion
@@ -124,9 +143,15 @@ compose.desktop {
 
             macOS {
                 dockName = applicationName
+                bundleID = "dev.shade.secvault"
+                // macOS bundle versions can't start with 0, so 0.6.1 is stamped as 1.6.1 inside the .app only.
+                val (major, rest) = applicationVersion.split(".", limit = 2).let { it[0].toInt() to it.getOrElse(1) { "0" } }
+                packageVersion = if (major == 0) "1.$rest" else applicationVersion
             }
 
             linux {
+                packageName = applicationName.lowercase()
+                menuGroup = "Utility"
                 shortcut = true
                 iconFile.set(project.file("src/main/resources/assets/icon.png"))
             }

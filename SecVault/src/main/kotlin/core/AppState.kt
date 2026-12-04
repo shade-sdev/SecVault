@@ -22,9 +22,39 @@ class AppState {
     @Volatile
     private var lastActivity = System.currentTimeMillis()
 
+    /** The vault locks itself (key wiped from memory) after this long without keyboard or mouse input; 0 = never. */
+    @Volatile
+    var autoLockMillis: Long = AUTO_LOCK_MILLIS
+        private set
+
+    /** Lock when Windows locks, sleeps or hibernates. */
+    @Volatile
+    var lockOnSessionLock: Boolean = true
+        private set
+
+    private val lockListeners = java.util.concurrent.CopyOnWriteArrayList<(unlocked: Boolean) -> Unit>()
+
+    /** Called with true after the vault unlocks and with false after it locks. Listeners must not block. */
+    fun addLockListener(listener: (unlocked: Boolean) -> Unit) {
+        lockListeners += listener
+    }
+
+    private fun notifyLock(unlocked: Boolean) {
+        lockListeners.forEach { runCatching { it(unlocked) } }
+    }
+
     companion object {
-        /** The vault locks itself (key wiped from memory) after this long without keyboard or mouse input. */
-        const val AUTO_LOCK_MILLIS = 10 * 60 * 1000L
+        const val DEFAULT_AUTO_LOCK_MINUTES = 10
+        const val AUTO_LOCK_MILLIS = DEFAULT_AUTO_LOCK_MINUTES * 60 * 1000L
+    }
+
+    /**
+     * Applies the user's lock settings.
+     * @param autoLockMinutes Minutes without input before locking; 0 never locks on idle; null uses the default.
+     */
+    fun applyLockSettings(autoLockMinutes: Int?, lockOnSessionLock: Boolean) {
+        autoLockMillis = (autoLockMinutes ?: DEFAULT_AUTO_LOCK_MINUTES).coerceAtLeast(0) * 60_000L
+        this.lockOnSessionLock = lockOnSessionLock
     }
 
     /**
@@ -59,16 +89,19 @@ class AppState {
         masterPassword = password.copyOf()
         encryptionKey = key.copyOf()
         recordActivity()
+        notifyLock(true)
     }
 
     /**
      * Clears the master password and the derived key from memory.
      */
     fun clearMasterPassword() {
+        val wasUnlocked = encryptionKey != null
         masterPassword?.fill('\u0000')
         masterPassword = null
         encryptionKey?.fill(0)
         encryptionKey = null
+        if (wasUnlocked) notifyLock(false)
     }
 
     /**
@@ -79,11 +112,11 @@ class AppState {
     }
 
     /**
-     * Locks the vault if it has been idle longer than [AUTO_LOCK_MILLIS].
+     * Locks the vault if it has been idle longer than [autoLockMillis].
      * @return True if the vault was locked by this call.
      */
     fun lockIfIdle(now: Long = System.currentTimeMillis()): Boolean {
-        if (encryptionKey != null && now - lastActivity > AUTO_LOCK_MILLIS) {
+        if (encryptionKey != null && autoLockMillis > 0 && now - lastActivity > autoLockMillis) {
             clearMasterPassword()
             return true
         }
@@ -115,6 +148,12 @@ class AppState {
     fun decryptPassword(text: String?): String {
         return text?.let { MasterPasswordManager.decryptString(it, requireKey()) } ?: ""
     }
+
+    /** Encrypts bytes (attachments) with the vault key. */
+    fun encryptBytes(data: ByteArray): ByteArray = MasterPasswordManager.encryptBytes(data, requireKey())
+
+    /** Decrypts bytes written by [encryptBytes]. */
+    fun decryptBytes(data: ByteArray): ByteArray = MasterPasswordManager.decryptBytes(data, requireKey())
 
     /**
      * Returns a copy of the master password, used to password-protect exported backups.

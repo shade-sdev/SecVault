@@ -78,7 +78,8 @@ class ExcelImportService(
                 val counter = Counter()
                 transaction(db) {
                     val owner = User.findById(user.id.value) ?: throw IllegalStateException("User not found")
-                    importPasswords(passwordSheet, owner, counter)
+                    val imported = importPasswords(passwordSheet, owner, counter)
+                    it.getSheet("Attachments")?.let { sheet -> importAttachments(sheet, imported) }
                     importCreditCards(creditCardSheet, owner, counter)
                     noteSheet?.let { sheet -> importNotes(sheet, owner, counter) }
                 }
@@ -93,8 +94,10 @@ class ExcelImportService(
         }
     }
 
-    private fun importPasswords(sheet: Sheet, owner: User, counter: Counter) {
-        val header = sheet.header() ?: return
+    /** @return The logins created, keyed by their ID in the file (for attachments). */
+    private fun importPasswords(sheet: Sheet, owner: User, counter: Counter): Map<String, Password> {
+        val created = mutableMapOf<String, Password>()
+        val header = sheet.header() ?: return created
         val existing = Password.find { PasswordsTable.user eq owner.id }
             .map(vaultMapper::toView)
             .map { key(it.name, it.username, it.email) }
@@ -114,7 +117,7 @@ class ExcelImportService(
                 return@forEach
             }
 
-            Password.new {
+            val entry = Password.new {
                 this.user = owner
                 this.name = vaultMapper.encrypt(name)
                 this.username = vaultMapper.encryptOptional(username)
@@ -125,11 +128,49 @@ class ExcelImportService(
                 this.passwordCategory = vaultMapper.encryptOptional(row.value(header, "Category"))
                 this.totp = vaultMapper.encryptOptional(row.value(header, "TOTP"))
                 this.autoType = vaultMapper.encryptOptional(row.value(header, "Auto-Type", trim = false))
+                this.notes = vaultMapper.encryptOptional(row.value(header, "Notes", trim = false))
+                this.expires = vaultMapper.encryptOptional(
+                    row.value(header, "Expires")?.takeIf { runCatching { java.time.LocalDate.parse(it) }.isSuccess }
+                )
+                this.customFields = vaultMapper.encryptOptional(
+                    row.value(header, "Custom Fields", trim = false)?.let { CustomFields.toJson(CustomFields.fromJson(it)) }
+                )
+                this.groupPath = vaultMapper.encryptOptional(row.value(header, "Group")?.let { Groups.normalize(it) })
+                this.tags = vaultMapper.encryptOptional(Tags.format(Tags.parse(row.value(header, "Tags"))))
+                this.icon = vaultMapper.encryptOptional(row.value(header, "Icon")?.takeIf { core.models.EntryIcon.fromKey(it) != null })
+                this.sshAgent = vaultMapper.encryptOptional(CustomFields.sshToJson(CustomFields.sshFromJson(row.value(header, "SSH Agent", trim = false))))
                 this.favorite = row.value(header, "Favorite")?.toBoolean() ?: false
                 this.deleted = row.value(header, "Deleted")?.toBoolean() ?: false
                 stamp(owner)
             }
+            row.value(header, "ID")?.let { created[it] = entry }
             counter.imported++
+        }
+        return created
+    }
+
+    /** Puts attachment parts back together for the logins created by this import. */
+    private fun importAttachments(sheet: Sheet, logins: Map<String, Password>) {
+        val header = sheet.header() ?: return
+        data class Part(val loginId: String, val name: String, val index: Int, val data: String)
+        val parts = sheet.drop(1).mapNotNull { row ->
+            val loginId = row.value(header, "Password ID") ?: return@mapNotNull null
+            val name = row.value(header, "Name", trim = false) ?: return@mapNotNull null
+            val index = row.value(header, "Part")?.toDoubleOrNull()?.toInt() ?: 0
+            Part(loginId, name, index, row.value(header, "Data", trim = false).orEmpty())
+        }
+        parts.groupBy { it.loginId to it.name }.forEach { (key, filePart) ->
+            val login = logins[key.first] ?: return@forEach
+            val bytes = runCatching { java.util.Base64.getDecoder().decode(filePart.sortedBy { it.index }.joinToString("") { it.data }) }
+                .getOrNull() ?: return@forEach
+            repository.password.PasswordAttachment.new {
+                this.password = login
+                this.name = vaultMapper.encrypt(key.second)
+                this.size = bytes.size.toLong()
+                this.data = appState.encryptBytes(bytes)
+                this.created = java.time.LocalDateTime.now()
+            }
+            bytes.fill(0)
         }
     }
 

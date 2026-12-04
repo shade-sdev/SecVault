@@ -19,10 +19,13 @@ concurrency:
 
 jobs:
   build:
-    # SecVault authenticates with Windows (JNA / Advapi32) and ships a Windows updater, so build on Windows.
+    # The Windows build is the release build: it ships the Windows updater and the signed update.json.
     runs-on: windows-latest
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
     env:
       # Optional Authenticode signing: add WINDOWS_CERT_PFX_BASE64 and WINDOWS_CERT_PASSWORD repository secrets.
       HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
@@ -170,3 +173,74 @@ jobs:
         if: steps.version.outputs.release == 'true'
         shell: pwsh
         run: '"Released **${{ steps.version.outputs.version }}**. Installed copies will now update to it." >> $env:GITHUB_STEP_SUMMARY'
+
+  # macOS (DMG) and Linux (DEB and a portable tar.gz) builds. They run after the Windows build and, when it
+  # released, attach their packages to the same release. In-app updates stay Windows-only: update.json only
+  # points at SecVault.zip, so macOS and Linux users install new versions from the release page.
+  other-platforms:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macOS
+          - os: ubuntu-latest
+            name: Linux
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fakeroot
+
+      - name: Run tests
+        working-directory: SecVault
+        run: ./gradlew test --warning-mode all
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        working-directory: SecVault
+        run: |
+          ./gradlew packageDmg --warning-mode all
+          mkdir -p ../dist
+          cp build/compose/binaries/main/dmg/*.dmg ../dist/SecVault-macOS.dmg
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        working-directory: SecVault
+        run: |
+          ./gradlew packageDeb packageAppImage --warning-mode all
+          mkdir -p ../dist
+          cp build/compose/binaries/main/deb/*.deb ../dist/SecVault-linux-amd64.deb
+          tar -czf ../dist/SecVault-linux-x64.tar.gz -C build/compose/binaries/main/app SecVault
+
+      - name: Checksums
+        working-directory: dist
+        run: for f in *; do shasum -a 256 "$f" | cut -d' ' -f1 > "$f.sha256"; done
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecVault-${{ matrix.name }}
+          path: dist/*
+
+      - name: Attach to release
+        if: needs.build.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ needs.build.outputs.version }}" dist/* --clobber

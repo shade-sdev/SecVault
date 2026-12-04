@@ -1,5 +1,6 @@
 package core.models.view
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.*
 
@@ -26,6 +27,70 @@ data class PasswordView(
     val favorite: Boolean,
     val created: LocalDateTime,
     val updated: LocalDateTime,
+    val readable: Boolean = true,
+    /** Free-text notes. */
+    val notes: String = "",
+    /** Date the login should be changed by; null when it never expires. */
+    val expires: LocalDate? = null,
+    /** Extra named values, such as security questions or PINs. */
+    val customFields: List<CustomField> = emptyList(),
+    /** Group path such as "Work/Servers"; empty for the top level. */
+    val group: String = "",
+    /** Free-form tags. */
+    val tags: List<String> = emptyList(),
+    /** Key of the entry icon (see [ui.components.secvault.EntryIcons]); empty uses the first letter. */
+    val icon: String = "",
+    /** SSH agent settings when one of the attachments is an SSH private key. */
+    val sshAgent: SshAgentSettings? = null
+) {
+    fun isExpired(today: LocalDate = LocalDate.now()): Boolean = expires != null && !expires.isAfter(today)
+}
+
+/**
+ * A named value on a login. [protected] values are hidden until revealed, like passwords.
+ */
+data class CustomField(val name: String, val value: String, val protected: Boolean = false)
+
+/**
+ * How a login's SSH key is handed to the SSH agent.
+ *
+ * @property attachment Name of the attachment that holds the OpenSSH private key.
+ * @property addOnUnlock Add the key to the agent when the vault is unlocked.
+ * @property removeOnLock Remove it again when the vault locks or SecVault closes.
+ * @property lifetimeSeconds Ask the agent to drop the key after this many seconds; 0 keeps it.
+ * @property confirm Ask the agent to confirm each use of the key.
+ */
+data class SshAgentSettings(
+    val attachment: String = "",
+    val addOnUnlock: Boolean = true,
+    val removeOnLock: Boolean = true,
+    val lifetimeSeconds: Int = 0,
+    val confirm: Boolean = false
+)
+
+/** A file attached to a login, without its contents. */
+data class AttachmentView(
+    val id: UUID,
+    val name: String,
+    val size: Long,
+    val created: LocalDateTime,
+    val readable: Boolean = true
+)
+
+/**
+ * An earlier version of a login, saved when it was edited.
+ */
+data class PasswordHistoryView(
+    val id: UUID,
+    val changed: LocalDateTime,
+    val name: String,
+    val username: String,
+    val email: String,
+    val password: String,
+    val website: String,
+    val notes: String,
+    val totp: String,
+    val customFields: List<CustomField>,
     val readable: Boolean = true
 )
 
@@ -87,5 +152,9 @@ data class VaultListEntry(
     val favorite: Boolean,
     val created: LocalDateTime,
     val updated: LocalDateTime,
-    val readable: Boolean
+    val readable: Boolean,
+    /** Logins only: group path, tags and icon key. */
+    val group: String = "",
+    val tags: List<String> = emptyList(),
+    val icon: String = ""
 )

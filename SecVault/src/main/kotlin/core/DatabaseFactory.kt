@@ -23,7 +23,7 @@ object DatabaseFactory {
 
         val hikariConfig = HikariConfig().apply {
             driverClassName = dbConfig.driverClassName
-            jdbcUrl = AppPaths.resolveJdbcUrl(dbConfig.jdbcUrl)
+            jdbcUrl = VaultRegistry.resolveJdbcUrl(dbConfig.jdbcUrl)
             username = dbConfig.username
             password = dbConfig.password
             maximumPoolSize = dbConfig.maximumPoolSize

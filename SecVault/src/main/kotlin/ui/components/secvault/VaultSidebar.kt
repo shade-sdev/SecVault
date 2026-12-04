@@ -8,6 +8,8 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -102,7 +104,26 @@ fun VaultSidebar(
             )
         }
 
-        Spacer(Modifier.weight(1f))
+        val groups by screenModel.groups.collectAsState()
+        val selectedGroup by screenModel.selectedGroup.collectAsState()
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            if (selected == DefaultMenuItem.PASSWORDS && !showDeleted && groups.isNotEmpty()) {
+                Text(
+                    "GROUPS", style = SvType.caption.copy(color = SvColors.textDisabled, fontSize = 11.sp),
+                    modifier = Modifier.padding(start = SvSpace.xl, top = SvSpace.lg, bottom = SvSpace.xs)
+                )
+                GroupItem("All logins", depth = 0, selected = selectedGroup == null, icon = Icons.Default.FolderSpecial) {
+                    screenModel.selectGroup(null)
+                }
+                groups.forEach { path ->
+                    GroupItem(
+                        core.service.Groups.name(path), depth = core.service.Groups.depth(path) + 1,
+                        selected = selectedGroup.equals(path, ignoreCase = true),
+                        icon = if (selectedGroup.equals(path, ignoreCase = true)) Icons.Default.FolderOpen else Icons.Default.Folder
+                    ) { screenModel.selectGroup(path) }
+                }
+            }
+        }
 
         NavItem(Icons.Default.HealthAndSafety, "Password health", chevron = false, onClick = onHealth)
         NavItem(Icons.Default.Delete, "Trash", selected = showDeleted, chevron = false, onClick = screenModel::toggleDeleted)
@@ -110,6 +131,30 @@ fun VaultSidebar(
         NavItem(Icons.Default.Fullscreen, "Full screen", shortcut = "F11", chevron = false, onClick = { WindowControls.toggleFullscreen() })
         NavItem(Icons.Default.LockClock, "Lock vault", shortcut = "Ctrl+L", chevron = false, onClick = onLock)
         Spacer(Modifier.height(SvSpace.md))
+    }
+}
+
+@Composable
+private fun GroupItem(label: String, depth: Int, selected: Boolean, icon: ImageVector, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .background(if (selected) SvColors.selected else if (hovered) SvColors.hover else Color.Transparent)
+            .hoverable(interaction)
+            .clickable(interaction, indication = null, role = Role.Tab, onClick = onClick)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .padding(start = SvSpace.xl + (depth * 14).dp, end = SvSpace.lg),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SvSpace.sm)
+    ) {
+        Icon(icon, null, tint = if (selected) SvColors.highlight else SvColors.textMuted, modifier = Modifier.size(16.dp))
+        Text(
+            label, style = SvType.bodySmall.copy(color = if (selected) SvColors.textPrimary else SvColors.textSecondary),
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

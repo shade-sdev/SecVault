@@ -6,6 +6,7 @@ import core.AppState
 import core.external.google.GoogleAuthManager
 import core.job.BackupJob
 import core.models.*
+import core.models.view.PasswordHistoryView
 import core.models.view.VaultListEntry
 import core.security.AuthenticationManager
 import core.security.SecurityContext
@@ -85,9 +86,42 @@ class SecVaultScreenModel(
     /** For each password entry, how many other entries use the same password. */
     val passwordReuse: StateFlow<Map<UUID, Int>> = _passwordReuse.asStateFlow()
 
+    private val _groups = MutableStateFlow<List<String>>(emptyList())
+    /** Every login group path (parents included), sorted. */
+    val groups: StateFlow<List<String>> = _groups.asStateFlow()
+
+    private val _selectedGroup = MutableStateFlow<String?>(null)
+    /** Group whose logins (and sub-groups' logins) the list shows; null shows all. */
+    val selectedGroup: StateFlow<String?> = _selectedGroup.asStateFlow()
+
+    private val _tags = MutableStateFlow<List<String>>(emptyList())
+    /** Every tag used by a login, sorted. */
+    val tags: StateFlow<List<String>> = _tags.asStateFlow()
+
+    private val _selectedTag = MutableStateFlow<String?>(null)
+    val selectedTag: StateFlow<String?> = _selectedTag.asStateFlow()
+
+    private val _attachments = MutableStateFlow<List<core.models.view.AttachmentView>>(emptyList())
+    /** Files attached to the selected login. */
+    val attachments: StateFlow<List<core.models.view.AttachmentView>> = _attachments.asStateFlow()
+
+    private val _history = MutableStateFlow<List<PasswordHistoryView>>(emptyList())
+    /** Earlier versions of the selected login, newest first. */
+    val history: StateFlow<List<PasswordHistoryView>> = _history.asStateFlow()
+
     init {
         handleEvents()
         initGoogleAuth()
+    }
+
+    fun selectGroup(group: String?) {
+        _selectedGroup.value = group?.let { core.service.Groups.normalize(it) }?.ifEmpty { null }
+        applySearch()
+    }
+
+    fun selectTag(tag: String?) {
+        _selectedTag.value = if (_selectedTag.value.equals(tag, ignoreCase = true)) null else tag
+        applySearch()
     }
 
     fun setFavoritesOnly(value: Boolean) {
@@ -114,6 +148,8 @@ class SecVaultScreenModel(
         if (_selectedMenuItem.value != item) {
             _selectedCredential.value = SelectedCredential()
             _searchQuery.value = ""
+            _selectedGroup.value = null
+            _selectedTag.value = null
         }
         _selectedMenuItem.value = item
         onScreenShown()
@@ -147,6 +183,10 @@ class SecVaultScreenModel(
         _selectedCredential.value = SelectedCredential()
         _passwordReuse.value = emptyMap()
         _counts.value = emptyMap()
+        _history.value = emptyList()
+        _attachments.value = emptyList()
+        _groups.value = emptyList()
+        _tags.value = emptyList()
     }
 
     fun loadCredentials() {
@@ -165,8 +205,16 @@ class SecVaultScreenModel(
                 DefaultMenuItem.PASSWORDS -> passwordRepository.findAllByUserId(userId, includeDeleted = deleted).map { list ->
                     val views = list.filter { it.deleted == deleted }.map(vaultMapper::toView)
                     _passwordReuse.value = if (deleted) emptyMap() else reuseCounts(views.map { it.id to it.password })
+                    if (!deleted) {
+                        _groups.value = views.flatMap { core.service.Groups.withParents(it.group) }
+                            .distinctBy { it.lowercase() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+                        _tags.value = views.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+                    }
                     views.map {
-                        VaultListEntry(it.id, it.name, it.email.ifBlank { it.username }, it.favorite, it.created, it.updated, it.readable)
+                        VaultListEntry(
+                            it.id, it.name, it.email.ifBlank { it.username }, it.favorite, it.created, it.updated, it.readable,
+                            group = it.group, tags = it.tags, icon = it.icon
+                        )
                     }
                 }
 
@@ -230,6 +278,82 @@ class SecVaultScreenModel(
             when (selected) {
                 is Result.Error -> _secVaultState.value = UiState.Error(selected.message)
                 is Result.Success -> _selectedCredential.value = selected.data
+            }
+
+            val isLogin = _selectedMenuItem.value == DefaultMenuItem.PASSWORDS
+            _history.value = if (isLogin && !deleted) {
+                (passwordRepository.findHistory(id) as? Result.Success)?.data.orEmpty().map(vaultMapper::toView)
+            } else emptyList()
+            _attachments.value = if (isLogin) {
+                (passwordRepository.findAttachments(id) as? Result.Success)?.data.orEmpty().map(vaultMapper::toView)
+            } else emptyList()
+        }
+    }
+
+    /** Puts an earlier version of the selected login back. */
+    fun restoreVersion(id: UUID, historyId: UUID) {
+        screenModelScope.launch(dispatcher) {
+            when (val result = passwordRepository.restoreVersion(id, historyId, appState.userName)) {
+                is Result.Error -> _secVaultState.value = UiState.Error(result.message)
+                is Result.Success -> {
+                    loadSelectedCredential(id)
+                    onScreenShown()
+                }
+            }
+        }
+    }
+
+    /** Asks for a file and attaches it, encrypted, to the selected login. */
+    fun addAttachment(id: UUID, onDone: (String) -> Unit) {
+        val file = core.FileDialogs.open("Attach a file") ?: return
+        screenModelScope.launch(dispatcher) {
+            val message = try {
+                require(file.length() <= PasswordRepository.MAX_ATTACHMENT_BYTES) {
+                    "${file.name} is larger than ${PasswordRepository.MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB."
+                }
+                val bytes = file.readBytes()
+                val encrypted = appState.encryptBytes(bytes)
+                bytes.fill(0)
+                when (val r = passwordRepository.addAttachment(id, vaultMapper.encrypt(file.name), file.length(), encrypted, appState.userName)) {
+                    is Result.Success -> "${file.name} attached"
+                    is Result.Error -> r.message
+                }
+            } catch (e: Exception) {
+                e.message ?: "Could not attach ${file.name}."
+            }
+            loadSelectedCredential(id)
+            onDone(message)
+        }
+    }
+
+    /** Decrypts an attachment and writes it where the user chooses. */
+    fun saveAttachment(attachmentId: UUID, name: String, onDone: (String) -> Unit) {
+        val target = core.FileDialogs.save("Save attachment", name) ?: return
+        screenModelScope.launch(dispatcher) {
+            val message = when (val r = passwordRepository.attachmentData(attachmentId)) {
+                is Result.Error -> r.message
+                is Result.Success -> try {
+                    val plain = appState.decryptBytes(r.data)
+                    target.writeBytes(plain)
+                    plain.fill(0)
+                    "Saved ${target.name} (not encrypted)"
+                } catch (e: Exception) {
+                    "Could not save ${target.name}: ${e.message}"
+                }
+            }
+            onDone(message)
+        }
+    }
+
+    /** The decrypted contents of an attachment, or null if it can't be read. Callers should wipe the array. */
+    suspend fun attachmentBytes(attachmentId: UUID): ByteArray? =
+        (passwordRepository.attachmentData(attachmentId) as? Result.Success)?.data?.let { runCatching { appState.decryptBytes(it) }.getOrNull() }
+
+    fun deleteAttachment(id: UUID, attachmentId: UUID) {
+        screenModelScope.launch(dispatcher) {
+            when (val r = passwordRepository.deleteAttachment(attachmentId, appState.userName)) {
+                is Result.Error -> _secVaultState.value = UiState.Error(r.message)
+                is Result.Success -> loadSelectedCredential(id)
             }
         }
     }
@@ -302,8 +426,23 @@ class SecVaultScreenModel(
         authenticationManager.logout()
     }
 
-    suspend fun setMasterPassword(masterPassword: String): Result<Boolean> {
-        return authenticationManager.setMasterPassword(masterPassword)
+    /** True if unlocking also needs a key file. */
+    fun keyFileRequired(): Boolean = authenticationManager.keyFileRequired()
+
+    /** YubiKey slot needed to unlock, or null. */
+    fun yubiKeySlot(): Int? = authenticationManager.yubiKeySlot()
+
+    suspend fun setMasterPassword(masterPassword: String, keyFile: java.io.File? = null): Result<Boolean> {
+        val contents = try {
+            keyFile?.let {
+                require(it.isFile) { "Key file not found: ${it.absolutePath}" }
+                require(it.length() in 1..(10L * 1024 * 1024)) { "A key file must be between 1 byte and 10 MB." }
+                it.readBytes()
+            }
+        } catch (e: Exception) {
+            return Result.Error(e.message ?: "Could not read the key file.")
+        }
+        return authenticationManager.setMasterPassword(masterPassword, contents).also { contents?.fill(0) }
     }
 
     fun isMasterPasswordPresent(): Boolean {
@@ -345,9 +484,16 @@ class SecVaultScreenModel(
 
     private fun applySearch() {
         val query = _searchQuery.value.trim()
+        val group = _selectedGroup.value
+        val tag = _selectedTag.value
         _entries.value = allEntries
             .filter { !_favoritesOnly.value || it.favorite }
-            .filter { query.isEmpty() || it.title.contains(query, ignoreCase = true) || it.description.contains(query, ignoreCase = true) }
+            .filter { group == null || core.service.Groups.isWithin(it.group, group) }
+            .filter { tag == null || it.tags.any { t -> t.equals(tag, ignoreCase = true) } }
+            .filter {
+                query.isEmpty() || it.title.contains(query, ignoreCase = true) || it.description.contains(query, ignoreCase = true) ||
+                        it.group.contains(query, ignoreCase = true) || it.tags.any { t -> t.contains(query, ignoreCase = true) }
+            }
     }
 
     private fun initGoogleAuth() {

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -34,17 +36,25 @@ fun LockOverlay(viewModel: SecVaultScreenModel, onSignOut: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val keyFileRequired = remember { viewModel.keyFileRequired() }
+    var keyFile by remember { mutableStateOf(if (keyFileRequired) LastKeyFile.load() else null) }
+    val yubiKeySlot = remember { viewModel.yubiKeySlot() }
 
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     fun unlock() {
         if (masterPassword.isBlank() || busy) return
+        if (keyFileRequired && keyFile == null) {
+            error = "Choose your key file."
+            return
+        }
         busy = true
         error = null
         viewModel.screenModelScope.launch(Dispatchers.IO) {
-            when (val result = viewModel.setMasterPassword(masterPassword)) {
+            when (val result = viewModel.setMasterPassword(masterPassword, keyFile.takeIf { keyFileRequired })) {
                 is Result.Success -> {
                     masterPassword = ""
+                    if (keyFileRequired) LastKeyFile.save(keyFile)
                     viewModel.onScreenShown()
                     launch { viewModel.backupJob() }
                 }
@@ -92,6 +102,48 @@ fun LockOverlay(viewModel: SecVaultScreenModel, onSignOut: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (keyFileRequired) {
+                Row(
+                    Modifier.fillMaxWidth().clip(SvShapes.md).background(SvColors.elevated).padding(SvSpace.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SvSpace.sm)
+                ) {
+                    Icon(Icons.Default.VpnKey, null, tint = SvColors.textMuted, modifier = Modifier.size(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Key file", style = SvType.caption.copy(color = SvColors.textMuted))
+                        Text(
+                            keyFile?.name ?: "Choose your key file",
+                            style = SvType.bodySmall.copy(color = if (keyFile == null) SvColors.textMuted else SvColors.textPrimary),
+                            maxLines = 1
+                        )
+                    }
+                    SvButton("Choose…", style = SvButtonStyle.Secondary, onClick = {
+                        val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose your key file", java.awt.FileDialog.LOAD)
+                        dialog.isVisible = true
+                        val dir = dialog.directory
+                        val name = dialog.file
+                        if (dir != null && name != null) {
+                            keyFile = java.io.File(dir, name)
+                            error = null
+                        }
+                    })
+                }
+            }
+
+            if (yubiKeySlot != null) {
+                Row(
+                    Modifier.fillMaxWidth().clip(SvShapes.md).background(SvColors.elevated).padding(SvSpace.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SvSpace.sm)
+                ) {
+                    Icon(Icons.Default.Usb, null, tint = SvColors.highlight, modifier = Modifier.size(18.dp))
+                    Text(
+                        if (busy) "Touch your YubiKey if it blinks…" else "Insert your YubiKey (slot $yubiKeySlot) before unlocking.",
+                        style = SvType.bodySmall.copy(color = SvColors.textSecondary)
+                    )
+                }
+            }
+
             SvButton(
                 "Unlock",
                 onClick = ::unlock,
@@ -103,4 +155,15 @@ fun LockOverlay(viewModel: SecVaultScreenModel, onSignOut: () -> Unit) {
             SvButton("Sign out", onClick = onSignOut, style = SvButtonStyle.Ghost)
         }
     }
+}
+
+/**
+ * Remembers where the key file was (its path only, never its contents), so it is preselected next time.
+ */
+private object LastKeyFile {
+    private val prefs = java.util.prefs.Preferences.userRoot().node("secvault")
+    private const val KEY = "lastKeyFilePath"
+
+    fun load(): java.io.File? = prefs.get(KEY, null)?.let { java.io.File(it) }?.takeIf { it.isFile }
+    fun save(file: java.io.File?) = runCatching { if (file == null) prefs.remove(KEY) else prefs.put(KEY, file.absolutePath) }
 }

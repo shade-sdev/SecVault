@@ -12,6 +12,7 @@ import core.security.EncryptionMigrationService
 import core.security.TwoFactorAuthenticationService
 import core.service.ExcelExportService
 import core.service.ExcelImportService
+import core.service.CsvService
 import core.service.VaultMapper
 import core.autotype.AutoTypeService
 import repository.note.NoteRepository
@@ -76,6 +77,9 @@ val appModule = module {
     single { ExcelExportService(get(), get(), get(), get(), get()) }
 
     single { ExcelImportService(get(), get(), get()) }
+    single { CsvService(get(), get(), get()) }
+    single { core.ssh.SshAgentService(get(), get(), get()) }
+    single { core.service.KdbxService(get(), get(), get()) }
 
     single { BackupJob(get(), get(), get(), get()) }
 
@@ -159,6 +163,9 @@ val viewModelModule = module {
 
     factory {
         SettingScreenModel(
+            get(),
+            get(),
+            get(),
             get(),
             get(),
             get(),

@@ -106,5 +106,8 @@ object Fakes {
         override suspend fun restore(id: UUID, user: String) = core.models.Result.Success(true)
         override suspend fun purge(id: UUID) = core.models.Result.Success(true)
         override suspend fun findFirstEncryptedField(userId: UUID) = core.models.Result.Success<String?>(null)
+        override suspend fun findHistory(id: UUID) = core.models.Result.Success(emptyList<repository.password.PasswordHistory>())
+        override suspend fun clearHistory(id: UUID) = core.models.Result.Success(true)
+        override suspend fun restoreVersion(id: UUID, historyId: UUID, user: String) = core.models.Result.Success(true)
     }
 }

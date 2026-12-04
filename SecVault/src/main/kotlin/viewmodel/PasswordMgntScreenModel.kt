@@ -52,7 +52,14 @@ class PasswordMgntScreenModel(
                 icon = vaultMapper.encryptOptional(password.icon),
                 passwordCategory = vaultMapper.encryptOptional(password.passwordCategory),
                 totp = vaultMapper.encryptOptional(password.totp?.trim()),
-                autoType = vaultMapper.encryptOptional(password.autoType?.trim())
+                autoType = vaultMapper.encryptOptional(password.autoType?.trim()),
+                notes = vaultMapper.encryptOptional(password.notes),
+                expires = vaultMapper.encryptOptional(password.expires?.trim()),
+                customFields = vaultMapper.encryptOptional(password.customFields),
+                groupPath = vaultMapper.encryptOptional(password.groupPath?.let { core.service.Groups.normalize(it) }),
+                tags = vaultMapper.encryptOptional(password.tags?.let { core.service.Tags.format(core.service.Tags.parse(it)) }),
+                entryIcon = vaultMapper.encryptOptional(password.entryIcon),
+                sshAgent = vaultMapper.encryptOptional(password.sshAgent)
             )
         }
     }
@@ -79,6 +86,23 @@ class PasswordMgntScreenModel(
         saveOrUpdate(id, formType, noteRepository::save, noteRepository::update) {
             NoteDto(user, vaultMapper.encrypt(title.trim()), vaultMapper.encrypt(content))
         }
+    }
+
+    /** Existing group paths and tags, for suggestions in the editor. */
+    suspend fun groupAndTagSuggestions(): Pair<List<String>, List<String>> {
+        val userId = SecurityContext.getUserId ?: return emptyList<String>() to emptyList()
+        if (!appState.isMasterPasswordPresent()) return emptyList<String>() to emptyList()
+        val views = (passwordRepository.findAllByUserId(userId) as? Result.Success)?.data.orEmpty().map(vaultMapper::toView)
+        val groups = views.flatMap { core.service.Groups.withParents(it.group) }.distinctBy { it.lowercase() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        val tags = views.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        return groups to tags
+    }
+
+    /** Names of the files attached to a login. */
+    suspend fun attachmentNames(id: UUID?): List<String> {
+        if (id == null || !appState.isMasterPasswordPresent()) return emptyList()
+        return (passwordRepository.findAttachments(id) as? Result.Success)?.data.orEmpty()
+            .map(vaultMapper::toView).filter { it.readable }.map { it.name }
     }
 
     fun fetchUsers(): List<User> {

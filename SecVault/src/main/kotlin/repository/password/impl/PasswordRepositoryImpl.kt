@@ -7,7 +7,12 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import org.slf4j.Logger
 import repository.common.errors.DatabaseError
 import repository.creditcard.CreditCardTable
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import repository.password.Password
+import repository.password.PasswordHistory
+import repository.password.PasswordHistoryTable
+import repository.password.PasswordAttachment
+import repository.password.PasswordAttachmentsTable
 import repository.password.PasswordRepository
 import repository.password.PasswordsTable
 import java.time.LocalDateTime
@@ -46,6 +51,13 @@ class PasswordRepositoryImpl(
             this.passwordCategory = password.passwordCategory
             this.totp = password.totp
             this.autoType = password.autoType
+            this.notes = password.notes
+            this.expires = password.expires
+            this.customFields = password.customFields
+            this.groupPath = password.groupPath
+            this.tags = password.tags
+            this.icon = password.entryIcon
+            this.sshAgent = password.sshAgent
             this.createdBy = password.user.userName
             this.lastUpdatedBy = password.user.userName
         }
@@ -53,6 +65,7 @@ class PasswordRepositoryImpl(
     }
 
     override suspend fun update(id: UUID, user: String, password: PasswordDto): Result<Boolean> = modify(id, user) {
+        snapshot(it)
         it.username = password.userName
         it.email = password.email
         it.password = password.password
@@ -62,6 +75,66 @@ class PasswordRepositoryImpl(
         it.passwordCategory = password.passwordCategory
         it.totp = password.totp
         it.autoType = password.autoType
+        it.notes = password.notes
+        it.expires = password.expires
+        it.customFields = password.customFields
+        it.groupPath = password.groupPath
+        it.tags = password.tags
+        it.icon = password.entryIcon
+        it.sshAgent = password.sshAgent
+    }
+
+    override suspend fun findHistory(id: UUID): Result<List<PasswordHistory>> = query {
+        Result.Success(
+            PasswordHistory.find { PasswordHistoryTable.password eq id }
+                .orderBy(PasswordHistoryTable.changed to SortOrder.DESC)
+                .toList()
+        )
+    }
+
+    override suspend fun restoreVersion(id: UUID, historyId: UUID, user: String): Result<Boolean> {
+        val version = query {
+            PasswordHistory.findById(historyId)?.takeIf { it.password.id.value == id }?.let { Result.Success(it) }
+                ?: Result.Error("That version no longer exists.")
+        }
+        if (version is Result.Error) return version
+        val h = (version as Result.Success).data
+        return modify(id, user) {
+            snapshot(it)
+            it.name = h.name
+            it.username = h.username
+            it.email = h.email
+            it.password = h.secret
+            it.website = h.website
+            it.notes = h.notes
+            it.totp = h.totp
+            it.customFields = h.customFields
+        }
+    }
+
+    override suspend fun clearHistory(id: UUID): Result<Boolean> = query {
+        PasswordHistoryTable.deleteWhere { PasswordHistoryTable.password eq id }
+        Result.Success(true)
+    }
+
+    /** Copies the entry's current (encrypted) values into its history and drops versions beyond the limit. */
+    private fun snapshot(entry: Password) {
+        PasswordHistory.new {
+            password = entry
+            name = entry.name
+            username = entry.username
+            email = entry.email
+            secret = entry.password
+            website = entry.website
+            notes = entry.notes
+            totp = entry.totp
+            customFields = entry.customFields
+            changed = entry.lastUpdateDateTime
+        }
+        PasswordHistory.find { PasswordHistoryTable.password eq entry.id }
+            .orderBy(PasswordHistoryTable.changed to SortOrder.DESC)
+            .drop(PasswordRepository.HISTORY_LIMIT)
+            .forEach { it.delete() }
     }
 
     override suspend fun favorite(id: UUID, user: String): Result<Boolean> = modify(id, user) {
@@ -78,6 +151,8 @@ class PasswordRepositoryImpl(
 
     override suspend fun purge(id: UUID): Result<Boolean> = query {
         Password.findById(id)?.let {
+            PasswordHistoryTable.deleteWhere { PasswordHistoryTable.password eq id }
+            PasswordAttachmentsTable.deleteWhere { PasswordAttachmentsTable.password eq id }
             it.delete()
             Result.Success(true)
         } ?: Result.Error("Password not found")
@@ -101,6 +176,43 @@ class PasswordRepositoryImpl(
                 .firstOrNull()
                 ?.let { row -> row[CreditCardTable.cvc]?.takeIf { it.isNotBlank() } ?: row[CreditCardTable.pin] }
         Result.Success(value)
+    }
+
+    override suspend fun findAttachments(id: UUID): Result<List<PasswordAttachment>> = query {
+        Result.Success(
+            PasswordAttachment.find { PasswordAttachmentsTable.password eq id }
+                .orderBy(PasswordAttachmentsTable.created to SortOrder.ASC)
+                .toList()
+        )
+    }
+
+    override suspend fun addAttachment(id: UUID, name: String, size: Long, data: ByteArray, user: String): Result<UUID> = query {
+        val entry = Password.findById(id) ?: return@query Result.Error("Password not found")
+        val attachment = PasswordAttachment.new {
+            this.password = entry
+            this.name = name
+            this.size = size
+            this.data = data
+            this.created = LocalDateTime.now()
+        }
+        entry.lastUpdatedBy = user
+        entry.lastUpdateDateTime = LocalDateTime.now()
+        entry.version += 1
+        Result.Success(attachment.id.value)
+    }
+
+    override suspend fun attachmentData(attachmentId: UUID): Result<ByteArray> = query {
+        PasswordAttachment.findById(attachmentId)?.let { Result.Success(it.data) } ?: Result.Error("Attachment not found")
+    }
+
+    override suspend fun deleteAttachment(attachmentId: UUID, user: String): Result<Boolean> = query {
+        val attachment = PasswordAttachment.findById(attachmentId) ?: return@query Result.Error("Attachment not found")
+        val entry = attachment.password
+        attachment.delete()
+        entry.lastUpdatedBy = user
+        entry.lastUpdateDateTime = LocalDateTime.now()
+        entry.version += 1
+        Result.Success(true)
     }
 
     private fun modify(id: UUID, user: String, change: (Password) -> Unit): Result<Boolean> = query {

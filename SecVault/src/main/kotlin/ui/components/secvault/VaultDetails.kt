@@ -35,7 +35,9 @@ import core.models.PasswordCategory
 import core.models.SelectedCredential
 import core.models.view.CreditCardView
 import core.models.view.NoteView
+import core.models.view.PasswordHistoryView
 import core.models.view.PasswordView
+import core.models.view.AttachmentView
 import core.security.PasswordStrength
 import core.security.Totp
 import kotlinx.coroutines.delay
@@ -48,6 +50,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 private val dateFormat = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
+private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 /**
  * Right pane: the selected entry with its actions, or an empty state.
@@ -67,6 +70,14 @@ fun VaultDetails(
     modifier: Modifier = Modifier,
     onAutoType: () -> Unit = {},
     autoTypeAvailable: Boolean = false,
+    history: List<PasswordHistoryView> = emptyList(),
+    onRestoreVersion: (java.util.UUID) -> Unit = {},
+    attachments: List<AttachmentView> = emptyList(),
+    onAddAttachment: () -> Unit = {},
+    onSaveAttachment: (AttachmentView) -> Unit = {},
+    onDeleteAttachment: (AttachmentView) -> Unit = {},
+    onSshAdd: () -> Unit = {},
+    onSshRemove: () -> Unit = {},
 ) {
     Box(modifier.fillMaxHeight().background(Color(0x0FFFFFFF))) {
         AnimatedContent(
@@ -87,7 +98,13 @@ fun VaultDetails(
                     verticalArrangement = Arrangement.spacedBy(SvSpace.lg)
                 ) {
                     DetailsHeader(current, showDeleted, reuse, onFavorite, onEdit, onDelete, onRestore, onPurge, onAutoType, autoTypeAvailable)
-                    current.password?.let { PasswordDetails(it, reuse[it.id] ?: 0, onCopied) }
+                    current.password?.let {
+                        PasswordDetails(it, reuse[it.id] ?: 0, onCopied)
+                        if (!showDeleted) {
+                            Attachments(it, attachments, onAddAttachment, onSaveAttachment, onDeleteAttachment, onSshAdd, onSshRemove)
+                            PasswordHistory(history, onCopied, onRestoreVersion)
+                        }
+                    }
                     current.creditCard?.let { CardDetails(it, onCopied) }
                     current.note?.let { NoteDetails(it) }
                 }
@@ -114,7 +131,11 @@ private fun DetailsHeader(
     val readable = password?.readable ?: card?.readable ?: selection.note?.readable ?: true
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.lg)) {
-        SvAvatar(selection.getTitle(), size = 52.dp)
+        SvAvatar(
+            selection.getTitle(), size = 52.dp,
+            icon = password?.let { EntryIcons.forKey(it.icon) },
+            iconTint = SvColors.highlight
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SvSpace.xs)) {
             Text(selection.getTitle(), style = SvType.title.copy(color = SvColors.textPrimary, fontSize = 18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (selection.getDescription().isNotBlank()) {
@@ -124,6 +145,7 @@ private fun DetailsHeader(
                 if (showDeleted) SvBadge("Deleted", SvColors.danger, SvColors.dangerContainer, Icons.Default.Delete)
                 if (!readable) SvBadge("Can't decrypt", SvColors.warning, SvColors.warningContainer, Icons.Default.Warning)
                 if (card?.isExpired == true) SvBadge("Expired", SvColors.danger, SvColors.dangerContainer, Icons.Default.EventBusy)
+                if (password?.isExpired() == true) SvBadge("Expired", SvColors.danger, SvColors.dangerContainer, Icons.Default.EventBusy)
                 if (password != null && (reuse[password.id] ?: 0) > 0) SvBadge("Reused", SvColors.warning, SvColors.warningContainer, Icons.Default.ContentCopy)
                 if (password != null && password.password.isNotEmpty() && PasswordStrength.evaluate(password.password).percent < 50) {
                     SvBadge("Weak", SvColors.warning, SvColors.warningContainer, Icons.Default.GppMaybe)
@@ -161,6 +183,13 @@ private fun PasswordDetails(view: PasswordView, reusedIn: Int, onCopied: (String
         DetailField("Password", view.password, onCopied, secret = true)
         DetailField("E-Mail Address", view.email, onCopied)
         DetailField("Website", view.website, onCopied, link = true)
+        view.customFields.filterNot { core.security.Passkey.isPasskeyField(it.name) }.forEach { field ->
+            DetailField(field.name, field.value, onCopied, secret = field.protected)
+        }
+        DetailField("Notes", view.notes, onCopied, multiline = true)
+        view.expires?.let { expires ->
+            DetailField(if (view.isExpired()) "Expired on" else "Expires", expires.format(dayFormat), onCopied)
+        }
         if (Totp.parse(view.totp) != null) {
             Column(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = SvSpace.lg), verticalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
@@ -199,6 +228,17 @@ private fun PasswordDetails(view: PasswordView, reusedIn: Int, onCopied: (String
         }
     }
 
+    remember(view.customFields) { core.security.Passkey.from(view.customFields) }?.let { passkey ->
+        PasskeyPanel(passkey, onCopied)
+    }
+
+    if (view.group.isNotBlank() || view.tags.isNotEmpty()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.sm), verticalAlignment = Alignment.CenterVertically) {
+            if (view.group.isNotBlank()) SvBadge(view.group, SvColors.textSecondary, SvColors.hover, Icons.Default.Folder)
+            view.tags.forEach { SvBadge("#$it", SvColors.highlight, SvColors.hover) }
+        }
+    }
+
     val categories = view.category.split(",").mapNotNull { name -> PasswordCategory.entries.find { it.name == name.trim() } }
     if (categories.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
@@ -210,6 +250,191 @@ private fun PasswordDetails(view: PasswordView, reusedIn: Int, onCopied: (String
     }
 
     Metadata(view.created, view.updated)
+}
+
+/**
+ * A passkey stored on the login (KeePassXC-compatible). The private key never leaves the vault and isn't shown.
+ */
+@Composable
+private fun PasskeyPanel(passkey: core.security.Passkey, onCopied: (String) -> Unit) {
+    val algorithm = remember(passkey) { passkey.algorithmName() }
+    SvCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
+            Icon(Icons.Default.Fingerprint, null, tint = SvColors.highlight, modifier = Modifier.size(18.dp))
+            SvSectionTitle("Passkey")
+            SvBadge(algorithm, SvColors.textSecondary, SvColors.hover)
+        }
+        Spacer(Modifier.height(SvSpace.sm))
+        DetailField("Site", passkey.relyingParty, onCopied)
+        DetailField("Account", passkey.username, onCopied)
+        DetailField("Credential ID", passkey.credentialId, onCopied)
+        Spacer(Modifier.height(SvSpace.sm))
+        Text(
+            "The private key stays encrypted in the vault. Signing in with it on websites needs the SecVault browser extension; " +
+                    "it moves to and from KeePassXC through KDBX import and export.",
+            style = SvType.bodySmall.copy(color = SvColors.textMuted)
+        )
+    }
+}
+
+/**
+ * Files attached to a login, plus SSH agent buttons when one of them is the login's SSH key.
+ */
+@Composable
+private fun Attachments(
+    view: PasswordView,
+    attachments: List<AttachmentView>,
+    onAdd: () -> Unit,
+    onSave: (AttachmentView) -> Unit,
+    onDelete: (AttachmentView) -> Unit,
+    onSshAdd: () -> Unit,
+    onSshRemove: () -> Unit,
+) {
+    var confirm by remember { mutableStateOf<AttachmentView?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
+        SvSectionTitle("Attachments${if (attachments.isEmpty()) "" else " (${attachments.size})"}") {
+            SvButton("Attach file", onClick = onAdd, style = SvButtonStyle.Ghost, icon = Icons.Default.AttachFile)
+        }
+        if (attachments.isNotEmpty()) {
+            SvCard(Modifier.fillMaxWidth()) {
+                attachments.forEachIndexed { index, file ->
+                    if (index > 0) SvDivider()
+                    val isSshKey = view.sshAgent?.attachment == file.name
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SvSpace.md),
+                        modifier = Modifier.padding(vertical = SvSpace.sm)
+                    ) {
+                        Icon(
+                            if (isSshKey) Icons.Default.VpnKey else Icons.Default.InsertDriveFile, null,
+                            tint = if (isSshKey) SvColors.highlight else SvColors.textMuted, modifier = Modifier.size(18.dp)
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (file.readable) file.name else "(can't be decrypted)",
+                                style = SvType.label.copy(color = SvColors.textPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                listOfNotNull(formatSize(file.size), "SSH key".takeIf { isSshKey }).joinToString(" · "),
+                                style = SvType.caption.copy(color = SvColors.textMuted)
+                            )
+                        }
+                        if (isSshKey) {
+                            SvIconButton(Icons.Default.Login, "Add to SSH agent", onClick = onSshAdd, size = 30, tile = true)
+                            SvIconButton(Icons.Default.Logout, "Remove from SSH agent", onClick = onSshRemove, size = 30, tile = true)
+                        }
+                        SvIconButton(Icons.Default.Download, "Save a copy", onClick = { onSave(file) }, size = 30, tile = true)
+                        SvIconButton(Icons.Default.Delete, "Remove attachment", onClick = { confirm = file }, size = 30, tile = true)
+                    }
+                }
+            }
+        }
+    }
+
+    confirm?.let { file ->
+        SvDialog(
+            title = "Remove ${file.name}?",
+            onDismiss = { confirm = null },
+            icon = Icons.Default.Delete,
+            actions = {
+                SvButton("Cancel", onClick = { confirm = null }, style = SvButtonStyle.Ghost)
+                SvButton("Remove", onClick = { onDelete(file); confirm = null }, style = SvButtonStyle.Danger, icon = Icons.Default.Delete)
+            }
+        ) {
+            Text("The file is deleted from your vault. This can't be undone.", style = SvType.body.copy(color = SvColors.textSecondary))
+        }
+    }
+}
+
+private fun formatSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
+    else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+}
+
+/**
+ * Earlier versions of a login, newest first, each with its password and a button to put it back.
+ */
+@Composable
+private fun PasswordHistory(
+    history: List<PasswordHistoryView>,
+    onCopied: (String) -> Unit,
+    onRestoreVersion: (java.util.UUID) -> Unit,
+) {
+    if (history.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<PasswordHistoryView?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
+        SvSectionTitle("History (${history.size})") {
+            SvButton(if (expanded) "Hide" else "Show", onClick = { expanded = !expanded }, style = SvButtonStyle.Ghost)
+        }
+        if (expanded) {
+            SvCard(Modifier.fillMaxWidth()) {
+                history.forEachIndexed { index, version ->
+                    if (index > 0) SvDivider()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SvSpace.md),
+                        modifier = Modifier.padding(vertical = SvSpace.sm)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Until ${version.changed.format(dateFormat)}", style = SvType.label.copy(color = SvColors.textPrimary))
+                            Text(
+                                listOf(version.name, version.username.ifBlank { version.email }).filter { it.isNotBlank() }.joinToString(" · "),
+                                style = SvType.caption.copy(color = SvColors.textMuted),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        HistorySecret(version.password, onCopied)
+                        SvButton("Restore", onClick = { confirm = version }, style = SvButtonStyle.Secondary, icon = Icons.Default.Restore)
+                    }
+                }
+            }
+        }
+    }
+
+    confirm?.let { version ->
+        SvDialog(
+            title = "Restore this version?",
+            onDismiss = { confirm = null },
+            icon = Icons.Default.Restore,
+            actions = {
+                SvButton("Cancel", onClick = { confirm = null }, style = SvButtonStyle.Ghost)
+                SvButton("Restore", onClick = {
+                    onRestoreVersion(version.id)
+                    confirm = null
+                }, icon = Icons.Default.Restore)
+            }
+        ) {
+            Text(
+                "The login goes back to how it was until ${version.changed.format(dateFormat)}. " +
+                        "Its current values are kept in the history, so you can switch back.",
+                style = SvType.body.copy(color = SvColors.textSecondary)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistorySecret(password: String, onCopied: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var revealed by remember(password) { mutableStateOf(false) }
+    Text(
+        if (revealed) password else "•".repeat(8),
+        style = SvType.mono.copy(color = SvColors.textSecondary),
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = 160.dp)
+    )
+    SvIconButton(
+        if (revealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+        if (revealed) "Hide old password" else "Show old password",
+        onClick = { revealed = !revealed }, size = 30, tile = true
+    )
+    SvIconButton(Icons.Default.ContentCopy, "Copy old password", onClick = {
+        clipboard.copySecret(password)
+        onCopied("Old password")
+    }, size = 30, tile = true)
 }
 
 @Composable

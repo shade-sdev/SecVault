@@ -9,6 +9,7 @@ import core.security.AuthenticationManager
 import core.security.EncryptionMigrationService
 import core.security.SecurityContext
 import core.security.TwoFactorAuthenticationService
+import core.security.YubiKeyProvider
 import core.service.VaultMapper
 import org.jetbrains.exposed.sql.Database
 import org.slf4j.LoggerFactory
@@ -22,7 +23,7 @@ import java.util.*
 /**
  * A fresh SQLite vault in a temporary file, with all migrations applied and the real services wired up.
  */
-class TestVault {
+class TestVault(yubiKey: YubiKeyProvider = core.security.YkmanYubiKey()) {
 
     private val dbFile = Files.createTempFile("secvault-test", ".db").toFile().apply { deleteOnExit() }
     private val log = LoggerFactory.getLogger("test")
@@ -38,7 +39,7 @@ class TestVault {
     val appState = AppState()
     val mapper = VaultMapper(appState)
     val migrations = EncryptionMigrationService(db)
-    val auth = AuthenticationManager(users, passwords, TwoFactorAuthenticationService(), appState, migrations, log)
+    val auth = AuthenticationManager(users, passwords, TwoFactorAuthenticationService(), appState, migrations, log, yubiKey)
 
     suspend fun createUser(name: String = "tester-${UUID.randomUUID().toString().take(8)}"): UUID {
         val result = users.createUser(name, "$name@example.com", TwoFactorAuthenticationService().generateSecretKey().base32Encoded)

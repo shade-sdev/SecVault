@@ -25,6 +25,7 @@ import ui.components.design.*
 import ui.screens.StrengthMeter
 import ui.theme.*
 import viewmodel.SettingScreenModel
+import java.io.File
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -53,7 +54,7 @@ fun SettingScreenContent(screenModel: SettingScreenModel) {
                 SecuritySection(screenModel)
                 BackupSection(screenModel)
                 DataSection(screenModel)
-                AboutSection()
+                AboutSection(screenModel)
             }
         }
     }
@@ -95,8 +96,13 @@ private fun SecuritySection(screenModel: SettingScreenModel) {
     var current by remember { mutableStateOf("") }
     var new by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
+    var currentKeyFile by remember { mutableStateOf<File?>(null) }
     val state by screenModel.settingState.collectAsState()
+    val security by screenModel.security.collectAsState()
     val mismatch = confirm.isNotEmpty() && confirm != new
+    val needsKeyFile = security.keyFileRequired && currentKeyFile == null
+
+    LaunchedEffect(Unit) { screenModel.refreshSecurity() }
 
     Section("Security", "How your vault is protected", Icons.Default.Shield) {
         Column(verticalArrangement = Arrangement.spacedBy(SvSpace.xs)) {
@@ -107,6 +113,9 @@ private fun SecuritySection(screenModel: SettingScreenModel) {
             )
         }
         SvTextField(current, { current = it }, "Current master password", leadingIcon = Icons.Default.Lock, isPassword = true, modifier = Modifier.fillMaxWidth())
+        if (security.keyFileRequired) {
+            KeyFilePicker("Current key file", currentKeyFile, onPick = { screenModel.pickAnyFile("Choose your current key file")?.let { currentKeyFile = it } })
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.lg)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
                 SvTextField(new, { new = it }, "New master password", leadingIcon = Icons.Default.Key, isPassword = true,
@@ -120,19 +129,157 @@ private fun SecuritySection(screenModel: SettingScreenModel) {
             SvButton(
                 "Change master password",
                 icon = Icons.Default.Sync,
-                enabled = current.isNotEmpty() && new.isNotEmpty() && confirm.isNotEmpty() && !mismatch,
+                enabled = current.isNotEmpty() && new.isNotEmpty() && confirm.isNotEmpty() && !mismatch && !needsKeyFile,
                 loading = state is UiState.Loading,
-                onClick = { screenModel.changeMasterPassword(current, new, confirm) { current = ""; new = ""; confirm = "" } }
+                onClick = {
+                    screenModel.changeMasterPassword(current, new, confirm, currentKeyFile) {
+                        current = ""; new = ""; confirm = ""
+                    }
+                }
             )
         }
 
         SvDivider()
-        SettingRow("Auto-lock", "The vault locks after ${AppState.AUTO_LOCK_MILLIS / 60_000} minutes without activity. Lock any time with Ctrl+L.") {
-            SvBadge("On", SvColors.success, SvColors.successContainer, Icons.Default.Check)
+        KeyFileSettings(screenModel, security.keyFileRequired, state is UiState.Loading)
+
+        SvDivider()
+        YubiKeySettings(screenModel, security, state is UiState.Loading)
+
+        SvDivider()
+        val lockChoices = listOf(1, 5, 10, 15, 30, 60, 0)
+        SettingRow("Auto-lock", "Lock the vault after this long without keyboard or mouse input. Lock any time with Ctrl+L.") {
+            SvDropdown(
+                label = "",
+                items = lockChoices,
+                selected = security.autoLockMinutes.takeIf { it in lockChoices },
+                onSelect = screenModel::setAutoLock,
+                itemLabel = { if (it == 0) "Never" else if (it == 1) "1 minute" else "$it minutes" },
+                placeholder = "${security.autoLockMinutes} minutes",
+                modifier = Modifier.width(160.dp)
+            )
+        }
+        if (core.platform.Platform.isWindows) {
+            SettingRow("Lock with Windows", "Also lock when Windows locks (Win+L), sleeps or hibernates.") {
+                SvChip("On", selected = security.lockOnSessionLock, onClick = { screenModel.setLockOnSessionLock(true) })
+                SvChip("Off", selected = !security.lockOnSessionLock, onClick = { screenModel.setLockOnSessionLock(false) })
+            }
         }
         SettingRow("Clipboard", "Copied passwords and card details are cleared from the clipboard after 30 seconds.") {
             SvBadge("On", SvColors.success, SvColors.successContainer, Icons.Default.Check)
         }
+    }
+}
+
+/**
+ * Requires a YubiKey (HMAC-SHA1 challenge-response) to unlock, or stops requiring it.
+ */
+@Composable
+private fun YubiKeySettings(screenModel: SettingScreenModel, security: SettingScreenModel.SecurityInfo, busy: Boolean) {
+    var password by remember { mutableStateOf("") }
+    var currentKeyFile by remember { mutableStateOf<File?>(null) }
+    var slot by remember { mutableStateOf(2) }
+    val enabled = security.yubiKeySlot != null
+
+    Column(verticalArrangement = Arrangement.spacedBy(SvSpace.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
+            Text("YubiKey", style = SvType.label.copy(color = SvColors.textPrimary, fontSize = SvType.body.fontSize))
+            if (enabled) SvBadge("Required (slot ${security.yubiKeySlot})", SvColors.success, SvColors.successContainer, Icons.Default.Check)
+            else SvBadge("Not used", SvColors.textSecondary, SvColors.hover)
+        }
+        Text(
+            "Unlocking also needs your YubiKey's challenge-response. Set up a slot first with YubiKey Manager: " +
+                    "ykman otp chalresp --generate --touch 2. Program a second key with the same secret as a backup.",
+            style = SvType.caption.copy(color = SvColors.textMuted)
+        )
+        security.yubiKeyUnavailable?.let {
+            Text(it, style = SvType.caption.copy(color = SvColors.warning))
+        }
+    }
+
+    SvTextField(password, { password = it }, "Master password", leadingIcon = Icons.Default.Lock, isPassword = true, modifier = Modifier.fillMaxWidth())
+    if (security.keyFileRequired) {
+        KeyFilePicker("Current key file", currentKeyFile, onPick = { screenModel.pickAnyFile("Choose your current key file")?.let { currentKeyFile = it } })
+    }
+    val ready = password.isNotEmpty() && (!security.keyFileRequired || currentKeyFile != null) && security.yubiKeyUnavailable == null && !busy
+    fun done() { password = ""; currentKeyFile = null }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SvSpace.sm, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+        if (!enabled) {
+            Text("Slot", style = SvType.caption.copy(color = SvColors.textMuted))
+            SvChip("1", slot == 1, onClick = { slot = 1 })
+            SvChip("2", slot == 2, onClick = { slot = 2 })
+            Spacer(Modifier.weight(1f))
+            SvButton("Use YubiKey", icon = Icons.Default.Key, enabled = ready, loading = busy,
+                onClick = { screenModel.setYubiKey(password, currentKeyFile, slot, ::done) })
+        } else {
+            SvButton("Stop using YubiKey", style = SvButtonStyle.Danger, icon = Icons.Default.LinkOff, enabled = ready, loading = busy,
+                onClick = { screenModel.setYubiKey(password, currentKeyFile, null, ::done) })
+        }
+    }
+}
+
+/**
+ * Sets, replaces or removes the key file. Needs the master password (and the current key file, if any).
+ */
+@Composable
+private fun KeyFileSettings(screenModel: SettingScreenModel, required: Boolean, busy: Boolean) {
+    var password by remember { mutableStateOf("") }
+    var currentKeyFile by remember { mutableStateOf<File?>(null) }
+    var newKeyFile by remember { mutableStateOf<File?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(SvSpace.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
+            Text("Key file", style = SvType.label.copy(color = SvColors.textPrimary, fontSize = SvType.body.fontSize))
+            if (required) SvBadge("Required to unlock", SvColors.success, SvColors.successContainer, Icons.Default.Check)
+            else SvBadge("Not used", SvColors.textSecondary, SvColors.hover)
+        }
+        Text(
+            "A key file is a second factor: unlocking needs your master password and the file. Keep it off this PC " +
+                    "(for example on a USB stick) and keep a backup: without it the vault can't be opened.",
+            style = SvType.caption.copy(color = SvColors.textMuted)
+        )
+    }
+
+    SvTextField(password, { password = it }, "Master password", leadingIcon = Icons.Default.Lock, isPassword = true, modifier = Modifier.fillMaxWidth())
+    if (required) {
+        KeyFilePicker("Current key file", currentKeyFile, onPick = { screenModel.pickAnyFile("Choose your current key file")?.let { currentKeyFile = it } })
+    }
+    KeyFilePicker(
+        if (required) "New key file (to replace it)" else "Key file to use",
+        newKeyFile,
+        onPick = { screenModel.pickAnyFile("Choose a key file")?.let { newKeyFile = it } },
+        onCreate = { screenModel.createKeyFile()?.let { newKeyFile = it } }
+    )
+
+    val ready = password.isNotEmpty() && (!required || currentKeyFile != null)
+    fun done() { password = ""; currentKeyFile = null; newKeyFile = null }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SvSpace.sm, Alignment.End)) {
+        if (required) {
+            SvButton(
+                "Stop using key file", style = SvButtonStyle.Danger, icon = Icons.Default.LinkOff,
+                enabled = ready && !busy,
+                onClick = { screenModel.changeKeyFile(password, currentKeyFile, null, ::done) }
+            )
+        }
+        SvButton(
+            if (required) "Replace key file" else "Use key file", icon = Icons.Default.VpnKey,
+            enabled = ready && newKeyFile != null && !busy,
+            loading = busy,
+            onClick = { screenModel.changeKeyFile(password, currentKeyFile, newKeyFile, ::done) }
+        )
+    }
+}
+
+@Composable
+private fun KeyFilePicker(label: String, file: File?, onPick: () -> Unit, onCreate: (() -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
+        Icon(Icons.Default.VpnKey, null, tint = SvColors.textMuted, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = SvType.caption.copy(color = SvColors.textMuted))
+            Text(file?.absolutePath ?: "None chosen", style = SvType.body.copy(color = if (file == null) SvColors.textMuted else SvColors.textPrimary),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        onCreate?.let { SvButton("Create new", onClick = it, style = SvButtonStyle.Ghost, icon = Icons.Default.Add) }
+        SvButton("Choose…", onClick = onPick, style = SvButtonStyle.Secondary, icon = Icons.Default.FileOpen)
     }
 }
 
@@ -243,13 +390,93 @@ private fun DataSection(screenModel: SettingScreenModel) {
         SettingRow("Export", "Save everything to an Excel file protected with your master password.") {
             SvButton("Export vault", icon = Icons.Default.SaveAlt, style = SvButtonStyle.Secondary, onClick = screenModel::exportVault)
         }
+        SvDivider()
+        var kdbxDialog by remember { mutableStateOf<KdbxMode?>(null) }
+        SettingRow(
+            "KeePass (.kdbx)",
+            "Import from or export to KeePassXC, KeePass or KeeWeb. Groups, tags, attachments, TOTP and custom fields are kept."
+        ) {
+            SvButton("Import", icon = Icons.Default.FileOpen, style = SvButtonStyle.Ghost, onClick = {
+                screenModel.pickKdbxFile()?.let { kdbxDialog = KdbxMode.Import(it) }
+            })
+            SvButton("Export", icon = Icons.Default.SaveAlt, style = SvButtonStyle.Secondary, onClick = { kdbxDialog = KdbxMode.Export })
+        }
+        kdbxDialog?.let { mode -> KdbxDialog(mode, screenModel, onDismiss = { kdbxDialog = null }) }
+        SvDivider()
+        SettingRow(
+            "Import CSV",
+            "Logins from KeePassXC, Bitwarden, Chrome, Edge or Firefox CSV exports. Duplicates are skipped."
+        ) {
+            SvButton("Import CSV", icon = Icons.Default.FileOpen, style = SvButtonStyle.Secondary, onClick = screenModel::importCsv)
+        }
+        SettingRow(
+            "Export CSV",
+            "Logins in KeePassXC's CSV layout. The file is NOT encrypted: delete it once you've imported it."
+        ) {
+            SvButton("Export CSV", icon = Icons.Default.SaveAlt, style = SvButtonStyle.Danger, onClick = screenModel::exportCsv)
+        }
+    }
+}
+
+private sealed interface KdbxMode {
+    data class Import(val file: File) : KdbxMode
+    data object Export : KdbxMode
+}
+
+/** Password and key file for a KeePass import or export. */
+@Composable
+private fun KdbxDialog(mode: KdbxMode, screenModel: SettingScreenModel, onDismiss: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var keyFile by remember { mutableStateOf<File?>(null) }
+    val exporting = mode is KdbxMode.Export
+    val mismatch = exporting && confirm.isNotEmpty() && confirm != password
+    val ready = if (exporting) (password.isNotEmpty() && password == confirm) || (password.isEmpty() && confirm.isEmpty() && keyFile != null)
+    else password.isNotEmpty() || keyFile != null
+
+    SvDialog(
+        title = if (exporting) "Export to KeePass" else "Import ${(mode as KdbxMode.Import).file.name}",
+        icon = Icons.Default.Key,
+        onDismiss = onDismiss,
+        width = 520.dp,
+        actions = {
+            SvButton("Cancel", onClick = onDismiss, style = SvButtonStyle.Ghost)
+            SvButton(if (exporting) "Export" else "Import", enabled = ready, icon = if (exporting) Icons.Default.SaveAlt else Icons.Default.FileOpen, onClick = {
+                when (mode) {
+                    is KdbxMode.Import -> screenModel.importKdbx(mode.file, password, keyFile)
+                    KdbxMode.Export -> screenModel.exportKdbx(password, keyFile)
+                }
+                onDismiss()
+            })
+        }
+    ) {
+        Text(
+            if (exporting) "Choose a password for the KeePass file. It's encrypted with Argon2id and AES-256, and opens in KeePassXC."
+            else "Enter the KeePass file's password, and its key file if it uses one. Entries already in your vault are skipped.",
+            style = SvType.body.copy(color = SvColors.textSecondary)
+        )
+        SvTextField(password, { password = it }, if (exporting) "New file password" else "File password", isPassword = true, leadingIcon = Icons.Default.Lock)
+        if (exporting) {
+            StrengthMeter(password)
+            SvTextField(confirm, { confirm = it }, "Confirm password", isPassword = true, leadingIcon = Icons.Default.Lock,
+                error = if (mismatch) "The passwords don't match." else null)
+        }
+        KeyFilePicker("Key file (optional)", keyFile, onPick = { keyFile = screenModel.pickAnyFile("Choose a key file") })
     }
 }
 
 @Composable
-private fun AboutSection() {
+private fun AboutSection(screenModel: SettingScreenModel) {
+    val security by screenModel.security.collectAsState()
     Section("About", "Where your data lives", Icons.Default.Info) {
-        SettingRow("Data folder", AppPaths.baseDir.absolutePath) {}
-        SettingRow("Encryption", "AES-256-GCM · PBKDF2-HMAC-SHA256, 600,000 iterations, per-user salt") {}
+        SettingRow("Vault", "Open file: ${core.VaultRegistry.current().path}. Each vault has its own account and master password.") {
+            ui.components.VaultSwitcher()
+        }
+        SettingRow("Data folder", AppPaths.dataDir.absolutePath) {}
+        SettingRow(
+            "Encryption",
+            "AES-256-GCM · ${security.kdf ?: "key derivation set on first unlock"}, per-user salt" +
+                    if (security.keyFileRequired) " · key file" else ""
+        ) {}
     }
 }

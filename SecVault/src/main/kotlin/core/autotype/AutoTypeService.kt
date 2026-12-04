@@ -104,6 +104,7 @@ class AutoTypeService(
             when (step) {
                 is AutoTypeSequence.Step.Text -> typer.type(step.text)
                 is AutoTypeSequence.Step.Value -> typer.type(AutoTypeSequence.valueOf(step.field, entry))
+                is AutoTypeSequence.Step.Custom -> typer.type(AutoTypeSequence.customValue(step.name, entry))
                 is AutoTypeSequence.Step.Press -> repeat(step.times) { typer.press(step.key) }
                 is AutoTypeSequence.Step.Delay -> Thread.sleep(step.millis)
             }
