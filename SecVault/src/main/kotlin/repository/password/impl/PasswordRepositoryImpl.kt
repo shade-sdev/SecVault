@@ -149,6 +149,12 @@ class PasswordRepositoryImpl(
         it.deleted = false
     }
 
+    override suspend fun organize(id: UUID, groupPath: String?, tags: String?, user: String): Result<Boolean> = modify(id, user) {
+        // "" clears the value; it's stored as null, like a save with an empty field.
+        if (groupPath != null) it.groupPath = groupPath.ifEmpty { null }
+        if (tags != null) it.tags = tags.ifEmpty { null }
+    }
+
     override suspend fun purge(id: UUID): Result<Boolean> = query {
         Password.findById(id)?.let {
             PasswordHistoryTable.deleteWhere { PasswordHistoryTable.password eq id }

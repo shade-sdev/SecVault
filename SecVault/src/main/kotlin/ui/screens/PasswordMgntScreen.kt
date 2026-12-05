@@ -64,6 +64,9 @@ class PasswordMgntScreen(password: PasswordView?, formType: FormType) : Screen {
         val initialFields = remember { _password?.customFields.orEmpty() }
         val customFields = remember { mutableStateListOf(*initialFields.toTypedArray()) }
         val creating = _formType == FormType.CREATION
+        // Creating from an existing login: a clone (see core.service.EntryClone).
+        val cloning = creating && _password != null
+        val usernameFocus = remember { FocusRequester() }
         var groupSuggestions by remember { mutableStateOf(emptyList<String>()) }
         var tagSuggestions by remember { mutableStateOf(emptyList<String>()) }
         var attachmentNames by remember { mutableStateOf(emptyList<String>()) }
@@ -81,7 +84,9 @@ class PasswordMgntScreen(password: PasswordView?, formType: FormType) : Screen {
         val categoryField = validator.getField(PasswordFormFieldName.PASSWORD_CATEGORY)!!
         val selectedCategories = categoryField.value.value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
-        LaunchedEffect(Unit) { if (creating) runCatching { nameFocus.requestFocus() } }
+        LaunchedEffect(Unit) {
+            if (cloning) runCatching { usernameFocus.requestFocus() } else if (creating) runCatching { nameFocus.requestFocus() }
+        }
 
         fun save() {
             // Accept "example.com" by adding the scheme.
@@ -100,8 +105,12 @@ class PasswordMgntScreen(password: PasswordView?, formType: FormType) : Screen {
         }
 
         EditorScaffold(
-            title = if (creating) "New password" else "Edit password",
-            subtitle = if (creating) "Saved encrypted in your vault" else _password?.name.orEmpty(),
+            title = if (cloning) "Clone password" else if (creating) "New password" else "Edit password",
+            subtitle = when {
+                cloning -> "Copy of ${_password?.name.orEmpty()} · enter this account's username and password"
+                creating -> "Saved encrypted in your vault"
+                else -> _password?.name.orEmpty()
+            },
             icon = Icons.Default.Key,
             saving = saveState is UiState.Loading,
             dirty = validator.isDirty(initial) || customFields.toList() != initialFields || sshSettings != initialSsh,
@@ -153,7 +162,7 @@ class PasswordMgntScreen(password: PasswordView?, formType: FormType) : Screen {
             EditorSection("Sign-in") {
                 Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.lg)) {
                     ValidatorField(validator, PasswordFormFieldName.USERNAME, "Username", Icons.Default.Person,
-                        modifier = Modifier.weight(1f), helper = "Username or email is required")
+                        modifier = Modifier.weight(1f), helper = "Username or email is required", focusRequester = usernameFocus)
                     ValidatorField(validator, PasswordFormFieldName.EMAIL, "Email", Icons.Default.Email,
                         modifier = Modifier.weight(1f))
                 }

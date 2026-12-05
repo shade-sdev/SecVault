@@ -78,6 +78,7 @@ fun VaultDetails(
     onDeleteAttachment: (AttachmentView) -> Unit = {},
     onSshAdd: () -> Unit = {},
     onSshRemove: () -> Unit = {},
+    onClone: () -> Unit = {},
 ) {
     Box(modifier.fillMaxHeight().background(Color(0x0FFFFFFF))) {
         AnimatedContent(
@@ -97,7 +98,7 @@ fun VaultDetails(
                         .padding(horizontal = SvSpace.xxl, vertical = SvSpace.xl),
                     verticalArrangement = Arrangement.spacedBy(SvSpace.lg)
                 ) {
-                    DetailsHeader(current, showDeleted, reuse, onFavorite, onEdit, onDelete, onRestore, onPurge, onAutoType, autoTypeAvailable)
+                    DetailsHeader(current, showDeleted, reuse, onFavorite, onEdit, onClone, onDelete, onRestore, onPurge, onAutoType, autoTypeAvailable)
                     current.password?.let {
                         PasswordDetails(it, reuse[it.id] ?: 0, onCopied)
                         if (!showDeleted) {
@@ -120,6 +121,7 @@ private fun DetailsHeader(
     reuse: Map<java.util.UUID, Int>,
     onFavorite: () -> Unit,
     onEdit: () -> Unit,
+    onClone: () -> Unit,
     onDelete: () -> Unit,
     onRestore: () -> Unit,
     onPurge: () -> Unit,
@@ -168,6 +170,7 @@ private fun DetailsHeader(
                 SvIconButton(Icons.Default.Keyboard, "Auto-Type into the previous window", onClick = onAutoType, tile = true)
             }
             SvIconButton(Icons.Default.Edit, "Edit", onClick = onEdit, tile = true)
+            if (readable) SvIconButton(Icons.Default.LibraryAdd, "Clone (Ctrl+D): a new entry with the same name, website and group", onClick = onClone, tile = true)
             SvIconButton(Icons.Default.Delete, "Move to trash", onClick = onDelete, tile = true)
         }
     }

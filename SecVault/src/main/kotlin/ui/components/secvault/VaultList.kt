@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.onClick
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -32,6 +33,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +45,7 @@ import ui.components.design.*
 import ui.theme.*
 import viewmodel.SecVaultScreenModel
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun VaultList(
     screenModel: SecVaultScreenModel,
@@ -56,6 +61,7 @@ fun VaultList(
     val favoritesOnly by screenModel.favoritesOnly.collectAsState()
     val sort by screenModel.selectedSortItem.collectAsState()
     val sortItems by screenModel.sortItems.collectAsState()
+    val checked by screenModel.checked.collectAsState()
     val listState = rememberLazyListState()
 
     // Keep the selected row visible when moving with the keyboard.
@@ -86,8 +92,16 @@ fun VaultList(
                 }
             )
 
-            // Filter row
-            Row(
+            // Filter row, or the selection bar while several entries are selected.
+            if (checked.isNotEmpty()) Row(
+                modifier = Modifier.fillMaxWidth().padding(start = SvSpace.xl, end = SvSpace.md, bottom = SvSpace.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SvSpace.md)
+            ) {
+                Text("${checked.size} selected", style = SvType.caption.copy(color = SvColors.highlight), modifier = Modifier.weight(1f))
+                if (checked.size < entries.size) TextToggle("Select all", false, Icons.Default.DoneAll) { screenModel.checkAllVisible() }
+                TextToggle("Clear", false, Icons.Default.Close) { screenModel.clearChecked() }
+            } else Row(
                 modifier = Modifier.fillMaxWidth().padding(start = SvSpace.xl, end = SvSpace.md, bottom = SvSpace.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(SvSpace.md)
@@ -144,7 +158,13 @@ fun VaultList(
 
                     else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                         items(entries, key = { it.id }) { entry ->
-                            VaultRow(entry, selected = entry.id == selected.getId()) { screenModel.loadSelectedCredential(entry.id) }
+                            val isChecked = entry.id in checked
+                            VaultRow(
+                                entry,
+                                selected = if (checked.isEmpty()) entry.id == selected.getId() else isChecked,
+                                selectionMode = checked.isNotEmpty(),
+                                onClick = { toggle, range -> screenModel.clickEntry(entry.id, toggle, range) },
+                            )
                         }
                     }
                 }
@@ -159,8 +179,13 @@ fun VaultList(
     }
 }
 
+/**
+ * One list row. [onClick] gets (toggle, range): Ctrl or Cmd-click toggles the row in the multi-selection,
+ * Shift-click selects a range. The round check box (shown on hover and while selecting) toggles too.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun VaultRow(entry: VaultListEntry, selected: Boolean, onClick: () -> Unit) {
+private fun VaultRow(entry: VaultListEntry, selected: Boolean, selectionMode: Boolean, onClick: (toggle: Boolean, range: Boolean) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val background by animateColorAsState(
@@ -179,12 +204,28 @@ private fun VaultRow(entry: VaultListEntry, selected: Boolean, onClick: () -> Un
                 .height(84.dp)
                 .background(background)
                 .hoverable(interaction)
-                .clickable(interaction, indication = null, onClick = onClick)
+                .onClick(interactionSource = interaction, keyboardModifiers = { !isShiftPressed && !isCtrlPressed && !isMetaPressed }) { onClick(false, false) }
+                .onClick(interactionSource = interaction, keyboardModifiers = { !isShiftPressed && (isCtrlPressed || isMetaPressed) }) { onClick(true, false) }
+                .onClick(interactionSource = interaction, keyboardModifiers = { isShiftPressed && !isCtrlPressed && !isMetaPressed }) { onClick(false, true) }
+                .onClick(interactionSource = interaction, keyboardModifiers = { isShiftPressed && (isCtrlPressed || isMetaPressed) }) { onClick(true, true) }
                 .pointerHoverIcon(PointerIcon.Hand)
-                .padding(start = SvSpace.lg, end = SvSpace.md),
+                .padding(start = SvSpace.sm, end = SvSpace.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(SvSpace.lg)
         ) {
+            Box(
+                Modifier.size(24.dp).clip(CircleShape).clickable { onClick(true, false) },
+                contentAlignment = Alignment.Center
+            ) {
+                if (selectionMode || hovered) {
+                    Icon(
+                        if (selectionMode && selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                        if (selected) "Deselect" else "Select",
+                        tint = if (selectionMode && selected) SvColors.highlight else SvColors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             SvAvatar(
                 entry.title, size = 44.dp,
                 icon = if (!entry.readable) Icons.Default.Warning else EntryIcons.forKey(entry.icon),

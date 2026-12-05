@@ -78,8 +78,12 @@ class CreditCardForm(creditCard: CreditCardView?, formType: FormType) : Screen {
         }
 
         EditorScaffold(
-            title = if (creating) "New card" else "Edit card",
-            subtitle = if (creating) "Saved encrypted in your vault" else _creditCard?.name.orEmpty(),
+            title = if (creating && _creditCard != null) "Clone card" else if (creating) "New card" else "Edit card",
+            subtitle = when {
+                creating && _creditCard != null -> "Copy of ${_creditCard.name} · enter the new card's details"
+                creating -> "Saved encrypted in your vault"
+                else -> _creditCard?.name.orEmpty()
+            },
             icon = Icons.Default.CreditCard,
             saving = saveState is UiState.Loading,
             dirty = validator.isDirty(initial),

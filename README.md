@@ -143,8 +143,21 @@ release with both files. The updater reads `update.json` from the latest release
 as soon as the release is published. CI never pushes to `master`. Pushes that don't change the version only build
 and test.
 
-`update.json` in the repository is only read by updaters older than 0.6.1. It points them at 0.6.1, which brings
-the new updater, and doesn't need changing again.
+`update.json` in the repository is only read by updaters older than 0.6.1. After each release, the
+`publish-update-json` job commits the release's signed `update.json` there ("Update update.json for 1.2.3 [skip ci]"),
+so it's never edited by hand. Pull before your next change.
+
+**One-time setup for that push.** `master` only accepts pull requests; CI pushes with a deploy key that the ruleset
+lets through:
+
+1. Create a key pair (no passphrase): `ssh-keygen -t ed25519 -N "" -C "secvault-ci" -f secvault-ci`
+2. *Settings → Deploy keys → Add deploy key*: paste `secvault-ci.pub`, tick **Allow write access**.
+3. *Settings → Secrets and variables → Actions → New repository secret*: name `DEPLOY_KEY`, value the contents of
+   `secvault-ci` (the private key). Then delete both files.
+4. *Settings → Rules → Rulesets →* the ruleset on `master` *→ Bypass list → Add bypass → Deploy keys*, set to
+   **Always allow**, and save.
+
+Only deploy keys with write access can bypass, so keep this the only one.
 
 If the `WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD` secrets are set, the executables are also
 Authenticode-signed.

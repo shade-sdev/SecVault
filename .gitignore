@@ -46,3 +46,5 @@ secvault.db
 *.db-wal
 *.db-shm
 *.db-journal
+/secvault-ci
+/secvault-ci.pub

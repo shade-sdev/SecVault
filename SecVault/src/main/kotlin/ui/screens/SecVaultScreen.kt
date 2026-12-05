@@ -32,6 +32,7 @@ import ui.components.design.*
 import ui.components.forms.passwordmgnt.CreditCardForm
 import ui.components.forms.passwordmgnt.NoteForm
 import ui.components.secvault.LockOverlay
+import ui.components.secvault.MultiSelectPanel
 import ui.components.secvault.VaultDetails
 import ui.components.secvault.VaultList
 import ui.components.secvault.VaultSidebar
@@ -55,6 +56,7 @@ class SecVaultScreen : Screen {
         val reuse by screenModel.passwordReuse.collectAsState()
         val history by screenModel.history.collectAsState()
         val attachments by screenModel.attachments.collectAsState()
+        val checked by screenModel.checked.collectAsState()
         val sshAgent = remember { org.koin.java.KoinJavaComponent.getKoin().get<core.ssh.SshAgentService>() }
         val toaster = rememberToasterState()
         val uiScope = rememberCoroutineScope()
@@ -81,6 +83,19 @@ class SecVaultScreen : Screen {
             }
         }
 
+        /** Opens the editor on a copy of the selected entry; nothing is saved until the user saves. */
+        fun openClone() {
+            if (showDeleted || checked.isNotEmpty()) return
+            when (menu) {
+                DefaultMenuItem.PASSWORDS -> selection.password?.takeIf { it.readable }
+                    ?.let { navigator?.push(PasswordMgntScreen(core.service.EntryClone.login(it), FormType.CREATION)) }
+                DefaultMenuItem.CREDIT_CARD -> selection.creditCard?.takeIf { it.readable }
+                    ?.let { navigator?.push(CreditCardForm(core.service.EntryClone.card(it), FormType.CREATION)) }
+                DefaultMenuItem.NOTES -> selection.note?.takeIf { it.readable }
+                    ?.let { navigator?.push(NoteForm(core.service.EntryClone.note(it), FormType.CREATION)) }
+            }
+        }
+
         fun signOut() {
             screenModel.signOut()
             navigator?.replaceAll(LoginScreen())
@@ -93,6 +108,7 @@ class SecVaultScreen : Screen {
                     Shortcut.Search -> runCatching { searchFocus.requestFocus() }
                     Shortcut.New -> if (!showDeleted) openEditor(edit = false)
                     Shortcut.Save -> {}
+                    Shortcut.Clone -> openClone()
                 }
             }
         }
@@ -117,13 +133,21 @@ class SecVaultScreen : Screen {
                     onHealth = { navigator?.push(HealthScreen()) }
                 )
                 VaultList(screenModel, searchFocus, onNew = { openEditor(edit = false) })
-                VaultDetails(
+                if (checked.size > 1) MultiSelectPanel(
+                    screenModel = screenModel,
+                    count = checked.size,
+                    menu = menu,
+                    showDeleted = showDeleted,
+                    onDone = ::notify,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                ) else VaultDetails(
                     selection = selection,
                     menu = menu,
                     showDeleted = showDeleted,
                     reuse = reuse,
                     onFavorite = { selection.getId()?.let(screenModel::favorite) },
                     onEdit = { openEditor(edit = true) },
+                    onClone = ::openClone,
                     onDelete = {
                         selection.getId()?.let(screenModel::delete)
                         toaster.show("Moved to Recently deleted", type = ToastType.Normal, duration = 4.seconds)

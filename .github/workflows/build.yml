@@ -131,8 +131,8 @@ jobs:
             throw 'Add the UPDATE_SIGNING_KEY repository secret (see README, "Releasing") so CI can sign update.json.'
           }
 
-      # The updater reads update.json from the latest release, so it ships as a release asset and CI never has to
-      # push to master. It is uploaded last, after the zip it points to.
+      # The updater reads update.json from the latest release, so it ships as a release asset, uploaded last, after
+      # the zip it points to. The publish-update-json job then copies it to the root of master for older updaters.
       - name: Sign update.json
         if: steps.version.outputs.release == 'true'
         shell: pwsh
@@ -173,6 +173,43 @@ jobs:
         if: steps.version.outputs.release == 'true'
         shell: pwsh
         run: '"Released **${{ steps.version.outputs.version }}**. Installed copies will now update to it." >> $env:GITHUB_STEP_SUMMARY'
+
+  # Updaters older than 0.6.1 read update.json from the root of master instead of the release, so after each release
+  # the signed update.json is committed there. master only accepts pull requests, except from deploy keys (see
+  # README, "Releasing"), so this job pushes with the DEPLOY_KEY secret. "[skip ci]" stops the push from starting
+  # another run, and a run for an already-tagged version never releases anyway.
+  publish-update-json:
+    needs: build
+    if: needs.build.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    env:
+      HAS_DEPLOY_KEY: ${{ secrets.DEPLOY_KEY != '' }}
+
+    steps:
+      - name: Check deploy key
+        if: env.HAS_DEPLOY_KEY != 'true'
+        run: |
+          echo "::warning::DEPLOY_KEY secret is missing, so the root update.json wasn't updated. See README, Releasing."
+          exit 1
+
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+
+      - name: Commit signed update.json
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          curl -fsSL "https://github.com/${{ github.repository }}/releases/download/$VERSION/update.json" -o update.json
+          grep -q "\"Version\": *\"$VERSION\"" update.json || { echo "Downloaded update.json isn't for $VERSION"; exit 1; }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add update.json
+          if git diff --cached --quiet; then echo "update.json already up to date."; exit 0; fi
+          git commit -m "Update update.json for $VERSION [skip ci]"
+          git push origin HEAD:master
 
   # macOS (DMG) and Linux (DEB and a portable tar.gz) builds. They run after the Windows build and, when it
   # released, attach their packages to the same release. In-app updates stay Windows-only: update.json only

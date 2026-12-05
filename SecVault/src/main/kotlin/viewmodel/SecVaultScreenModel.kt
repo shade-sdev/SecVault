@@ -109,6 +109,16 @@ class SecVaultScreenModel(
     /** Earlier versions of the selected login, newest first. */
     val history: StateFlow<List<PasswordHistoryView>> = _history.asStateFlow()
 
+    private val _checked = MutableStateFlow<Set<UUID>>(emptySet())
+    /**
+     * Entries picked with Ctrl/Shift-click or the row check boxes, for bulk actions. Empty when only the single
+     * [selectedCredential] is selected.
+     */
+    val checked: StateFlow<Set<UUID>> = _checked.asStateFlow()
+
+    /** Where a Shift-click range starts. */
+    private var anchor: UUID? = null
+
     init {
         handleEvents()
         initGoogleAuth()
@@ -139,6 +149,7 @@ class SecVaultScreenModel(
     }
 
     fun toggleDeleted() {
+        clearChecked()
         _showDeleted.value = !_showDeleted.value
         _selectedCredential.value = SelectedCredential()
         onScreenShown()
@@ -146,6 +157,7 @@ class SecVaultScreenModel(
 
     fun selectMenuItem(item: DefaultMenuItem) {
         if (_selectedMenuItem.value != item) {
+            clearChecked()
             _selectedCredential.value = SelectedCredential()
             _searchQuery.value = ""
             _selectedGroup.value = null
@@ -187,6 +199,7 @@ class SecVaultScreenModel(
         _attachments.value = emptyList()
         _groups.value = emptyList()
         _tags.value = emptyList()
+        clearChecked()
     }
 
     fun loadCredentials() {
@@ -236,6 +249,8 @@ class SecVaultScreenModel(
                 is Result.Success -> {
                     allEntries = sort(result.data.map { it.copy(title = it.title.ifBlank { "(unreadable)" }) })
                     applySearch()
+                    val ids = allEntries.mapTo(HashSet()) { it.id }
+                    _checked.value = _checked.value.filterTo(LinkedHashSet()) { it in ids }.takeIf { it.size > 1 } ?: emptySet()
                     _secVaultState.value = UiState.Success("Loaded")
 
                     val unreadable = result.data.count { !it.readable }
@@ -420,6 +435,146 @@ class SecVaultScreenModel(
             }
         }
     }
+
+    /**
+     * A click on a list row. A plain click selects just that entry; Ctrl (Cmd on macOS) adds or removes it from
+     * the multi-selection; Shift selects the range from the last clicked entry.
+     */
+    fun clickEntry(id: UUID, toggle: Boolean = false, range: Boolean = false) {
+        val visible = _entries.value
+        when {
+            range -> {
+                val from = visible.indexOfFirst { it.id == (anchor ?: _selectedCredential.value.getId()) }.takeIf { it >= 0 }
+                val to = visible.indexOfFirst { it.id == id }
+                if (from == null || to < 0) return clickEntry(id)
+                val span = visible.subList(minOf(from, to), maxOf(from, to) + 1).map { it.id }
+                val base = if (toggle) currentChecked() else emptySet()
+                setChecked(base + span)
+            }
+            toggle -> {
+                val current = currentChecked()
+                setChecked(if (id in current) current - id else current + id)
+                anchor = id
+            }
+            else -> {
+                clearChecked()
+                anchor = id
+                loadSelectedCredential(id)
+            }
+        }
+    }
+
+    /** Checks every entry the list currently shows. */
+    fun checkAllVisible() = setChecked(_entries.value.mapTo(LinkedHashSet()) { it.id })
+
+    fun clearChecked() {
+        _checked.value = emptySet()
+    }
+
+    /** The multi-selection, or the single selected entry when nothing is checked. */
+    private fun currentChecked(): Set<UUID> =
+        _checked.value.ifEmpty { setOfNotNull(_selectedCredential.value.getId()) }
+
+    /** One checked entry is just a normal selection, so it shows in the details pane. */
+    private fun setChecked(ids: Set<UUID>) {
+        if (ids.size <= 1) {
+            _checked.value = emptySet()
+            ids.singleOrNull()?.let(::loadSelectedCredential) ?: run { _selectedCredential.value = SelectedCredential() }
+        } else {
+            _checked.value = ids
+        }
+    }
+
+    /**
+     * Runs [action] on every checked entry, then reloads and reports how it went through [onDone].
+     * [verb] is the past tense for the message, e.g. "Moved to trash".
+     */
+    private fun bulk(verb: String, onDone: (String) -> Unit, action: suspend (UUID) -> Result<Boolean>) {
+        val ids = _checked.value.toList()
+        if (ids.isEmpty()) return
+        val noun = when (_selectedMenuItem.value) {
+            DefaultMenuItem.PASSWORDS -> "password"
+            DefaultMenuItem.CREDIT_CARD -> "card"
+            DefaultMenuItem.NOTES -> "note"
+        }.let { if (ids.size == 1) it else it + "s" }
+        screenModelScope.launch(dispatcher) {
+            val failures = ids.map { action(it) }.filterIsInstance<Result.Error>()
+            clearChecked()
+            _selectedCredential.value = SelectedCredential()
+            onScreenShown()
+            onDone(
+                if (failures.isEmpty()) "$verb ${ids.size} $noun"
+                else "$verb ${ids.size - failures.size} of ${ids.size} $noun. ${failures.first().message}"
+            )
+        }
+    }
+
+    fun bulkFavorite(favorite: Boolean, onDone: (String) -> Unit) {
+        val current = allEntries.associate { it.id to it.favorite }
+        bulk(if (favorite) "Added to favorites:" else "Removed from favorites:", onDone) { id ->
+            if (current[id] == favorite) Result.Success(true)
+            else when (_selectedMenuItem.value) {
+                DefaultMenuItem.PASSWORDS -> passwordRepository.favorite(id, appState.userName)
+                DefaultMenuItem.CREDIT_CARD -> creditCardRepository.favorite(id, appState.userName)
+                DefaultMenuItem.NOTES -> noteRepository.favorite(id, appState.userName)
+            }
+        }
+    }
+
+    fun bulkDelete(onDone: (String) -> Unit) = bulk("Moved to trash:", onDone) { id ->
+        when (_selectedMenuItem.value) {
+            DefaultMenuItem.PASSWORDS -> passwordRepository.delete(id, appState.userName)
+            DefaultMenuItem.CREDIT_CARD -> creditCardRepository.delete(id, appState.userName)
+            DefaultMenuItem.NOTES -> noteRepository.delete(id, appState.userName)
+        }
+    }
+
+    fun bulkRestore(onDone: (String) -> Unit) = bulk("Restored", onDone) { id ->
+        when (_selectedMenuItem.value) {
+            DefaultMenuItem.PASSWORDS -> passwordRepository.restore(id, appState.userName)
+            DefaultMenuItem.CREDIT_CARD -> creditCardRepository.restore(id, appState.userName)
+            DefaultMenuItem.NOTES -> noteRepository.restore(id, appState.userName)
+        }
+    }
+
+    fun bulkPurge(onDone: (String) -> Unit) = bulk("Deleted forever:", onDone) { id ->
+        when (_selectedMenuItem.value) {
+            DefaultMenuItem.PASSWORDS -> passwordRepository.purge(id)
+            DefaultMenuItem.CREDIT_CARD -> creditCardRepository.purge(id)
+            DefaultMenuItem.NOTES -> noteRepository.purge(id)
+        }
+    }
+
+    /** Moves the checked logins into [group] ("Work/Servers"; empty for the top level). */
+    fun bulkMoveToGroup(group: String, onDone: (String) -> Unit) {
+        val encrypted = vaultMapper.encryptOptional(core.service.Groups.normalize(group)).orEmpty()
+        val target = core.service.Groups.normalize(group).ifEmpty { "the top level" }
+        bulk("Moved to $target:", onDone) { id -> passwordRepository.organize(id, encrypted, null, appState.userName) }
+    }
+
+    /** Adds [tags] (comma-separated) to the checked logins, keeping the tags they already have. */
+    fun bulkAddTags(tags: String, onDone: (String) -> Unit) {
+        val added = core.service.Tags.parse(tags)
+        if (added.isEmpty()) return
+        val current = allEntries.associate { it.id to it.tags }
+        bulk("Tagged", onDone) { id ->
+            val merged = core.service.Tags.parse(core.service.Tags.format(current[id].orEmpty() + added))
+            passwordRepository.organize(id, null, vaultMapper.encryptOptional(core.service.Tags.format(merged)).orEmpty(), appState.userName)
+        }
+    }
+
+    /** Removes [tag] from the checked logins. */
+    fun bulkRemoveTag(tag: String, onDone: (String) -> Unit) {
+        val current = allEntries.associate { it.id to it.tags }
+        bulk("Removed #$tag from", onDone) { id ->
+            val remaining = current[id].orEmpty().filterNot { it.equals(tag, ignoreCase = true) }
+            passwordRepository.organize(id, null, vaultMapper.encryptOptional(core.service.Tags.format(remaining)).orEmpty(), appState.userName)
+        }
+    }
+
+    /** Tags used by the checked logins, for "Remove tag". */
+    fun checkedTags(): List<String> = allEntries.filter { it.id in _checked.value }
+        .flatMap { it.tags }.distinctBy { it.lowercase() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
 
     fun signOut() {
         clearVault()

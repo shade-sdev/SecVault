@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
 /** App-wide keyboard shortcuts, raised by the window and handled by whichever screen is showing. */
-enum class Shortcut { Search, New, Save }
+enum class Shortcut { Search, New, Save, Clone }
 
 object AppShortcuts {
     private val _events = MutableSharedFlow<Shortcut>(extraBufferCapacity = 8)

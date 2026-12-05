@@ -64,4 +64,11 @@ interface PasswordRepository {
 
     suspend fun deleteAttachment(attachmentId: UUID, user: String): Result<Boolean> = Result.Error("Attachments are not supported.")
 
+    /**
+     * Changes only the group and/or tags (already encrypted; null leaves a value as it is, "" clears it), for bulk moves. Unlike
+     * [update] this doesn't add a history version, since the login's credentials don't change.
+     */
+    suspend fun organize(id: UUID, groupPath: String?, tags: String?, user: String): Result<Boolean> =
+        Result.Error("Bulk changes are not supported.")
+
 }

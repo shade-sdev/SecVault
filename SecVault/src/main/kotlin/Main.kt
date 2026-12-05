@@ -101,6 +101,7 @@ fun main() {
                     Key.F -> { AppShortcuts.emit(Shortcut.Search); true }
                     Key.N -> { AppShortcuts.emit(Shortcut.New); true }
                     Key.S -> { AppShortcuts.emit(Shortcut.Save); true }
+                    Key.D -> { AppShortcuts.emit(Shortcut.Clone); true }
                     else -> false
                 }
             },

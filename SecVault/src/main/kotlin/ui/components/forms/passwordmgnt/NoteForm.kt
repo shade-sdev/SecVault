@@ -84,7 +84,7 @@ class NoteForm(note: NoteView?, formType: FormType) : Screen {
         }
 
         EditorScaffold(
-            title = if (creating) "New note" else "Edit note",
+            title = if (creating && _note != null) "Clone note" else if (creating) "New note" else "Edit note",
             subtitle = if (creating) "Saved encrypted in your vault" else _note?.title.orEmpty(),
             icon = Icons.AutoMirrored.Filled.StickyNote2,
             saving = saveState is UiState.Loading,
