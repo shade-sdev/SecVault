@@ -150,7 +150,8 @@ so it's never edited by hand. Pull before your next change.
 **One-time setup for that push.** `master` only accepts pull requests; CI pushes with a deploy key that the ruleset
 lets through:
 
-1. Create a key pair (no passphrase): `ssh-keygen -t ed25519 -N "" -C "secvault-ci" -f secvault-ci`
+1. Create a key pair: `ssh-keygen -t ed25519 -C "secvault-ci" -f secvault-ci`, and press Enter twice when asked for
+   a passphrase (CI can't use a key that has one).
 2. *Settings → Deploy keys → Add deploy key*: paste `secvault-ci.pub`, tick **Allow write access**.
 3. *Settings → Secrets and variables → Actions → New repository secret*: name `DEPLOY_KEY`, value the contents of
    `secvault-ci` (the private key). Then delete both files.

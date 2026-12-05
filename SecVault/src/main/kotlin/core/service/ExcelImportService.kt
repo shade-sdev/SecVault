@@ -72,7 +72,20 @@ class ExcelImportService(
                 val noteSheet = it.getSheet("Notes")
 
                 if (passwordSheet == null || creditCardSheet == null) {
-                    return@withContext Result.Error("Invalid Excel Template.")
+                    // Not a SecVault file: maybe a PassWraith export (one sheet: Username, Password, Websitename, URL, Notes).
+                    val first = it.getSheetAt(0)
+                    val header = first?.getRow(first.firstRowNum)?.let { row -> row.map { cell -> formatter.formatCellValue(cell) } }
+                    if (first != null && header != null && PassWraithImport.matches(header)) {
+                        val counter = Counter()
+                        transaction(db) {
+                            val owner = User.findById(user.id.value) ?: throw IllegalStateException("User not found")
+                            importPassWraith(first, header, owner, counter)
+                        }
+                        return@withContext Result.Success(ImportSummary(counter.imported, counter.duplicates, counter.invalid))
+                    }
+                    return@withContext Result.Error(
+                        "This file isn't a SecVault export, the import template or a PassWraith export."
+                    )
                 }
 
                 val counter = Counter()
@@ -147,6 +160,41 @@ class ExcelImportService(
             counter.imported++
         }
         return created
+    }
+
+    /** Logins from a PassWraith export (see [PassWraithImport]). Logins already in the vault are skipped. */
+    private fun importPassWraith(sheet: Sheet, header: List<String>, owner: User, counter: Counter) {
+        val columns = PassWraithImport.columns(header)
+        val existing = Password.find { PasswordsTable.user eq owner.id }
+            .map(vaultMapper::toView)
+            .map { key(it.name, it.username, it.email) }
+            .toMutableSet()
+
+        sheet.filter { it.rowNum > sheet.firstRowNum }.forEach { row ->
+            fun text(column: String) = columns[column]?.let { row.getCell(it) }?.let(formatter::formatCellValue).orEmpty()
+            val login = PassWraithImport.toLogin(
+                PassWraithImport.Row(text("username"), text("password"), text("websitename"), text("url"), text("notes"))
+            ) ?: return@forEach
+            if (!existing.add(key(login.name, login.username, login.email))) {
+                counter.duplicates++
+                return@forEach
+            }
+            Password.new {
+                this.user = owner
+                this.name = vaultMapper.encrypt(login.name)
+                this.username = vaultMapper.encryptOptional(login.username)
+                this.email = vaultMapper.encryptOptional(login.email)
+                this.password = vaultMapper.encrypt(login.password)
+                this.website = vaultMapper.encryptOptional(login.website)
+                this.notes = vaultMapper.encryptOptional(login.notes)
+                this.passwordCategory = vaultMapper.encryptOptional(login.category?.name)
+                this.groupPath = vaultMapper.encryptOptional(login.group)
+                this.tags = vaultMapper.encryptOptional(Tags.format(login.tags))
+                this.icon = vaultMapper.encryptOptional(login.icon?.key)
+                stamp(owner)
+            }
+            counter.imported++
+        }
     }
 
     /** Puts attachment parts back together for the logins created by this import. */
@@ -242,6 +290,9 @@ class ExcelImportService(
             counter.imported++
         }
     }
+
+    /** Cell text as Excel shows it, so numeric passwords like 0123 or 1e5 keep their digits. */
+    private val formatter = org.apache.poi.ss.usermodel.DataFormatter()
 
     private fun key(name: String, username: String?, email: String?): String =
         listOf(name, username.orEmpty(), email.orEmpty()).joinToString("\u0000") { it.trim().lowercase() }

@@ -382,7 +382,7 @@ private fun BackupSection(screenModel: SettingScreenModel) {
 @Composable
 private fun DataSection(screenModel: SettingScreenModel) {
     Section("Import & export", "Move entries in and out of SecVault", Icons.Default.ImportExport) {
-        SettingRow("Import", "Add entries from the import template or a SecVault export. Duplicates are skipped.") {
+        SettingRow("Import", "Add entries from the import template, a SecVault export or a PassWraith export (.xlsx). Duplicates are skipped.") {
             SvButton("Template", icon = Icons.Default.Description, style = SvButtonStyle.Ghost, onClick = screenModel::onExportExcelTemplateDialog)
             SvButton("Import file", icon = Icons.Default.FileOpen, style = SvButtonStyle.Secondary, onClick = screenModel::onImportExcelDialog)
         }
