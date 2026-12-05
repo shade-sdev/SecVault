@@ -8,8 +8,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,7 +19,10 @@ import core.security.PassphraseGenerator
 import core.security.PasswordGenerator
 import ui.components.design.*
 import ui.screens.StrengthMeter
-import ui.theme.*
+import ui.theme.SvColors
+import ui.theme.SvShapes
+import ui.theme.SvSpace
+import ui.theme.SvType
 
 /**
  * Pick generator options, preview the result, and use it.
@@ -85,16 +86,11 @@ fun PasswordGeneratorDialog(
                         style = SvType.label.copy(color = SvColors.textPrimary)
                     )
                 }
-                Slider(
+                SvSlider(
                     value = phraseOptions.words.toFloat(),
                     onValueChange = { update(phraseOptions.copy(words = it.toInt())) },
                     valueRange = PassphraseGenerator.MIN_WORDS.toFloat()..PassphraseGenerator.MAX_WORDS.toFloat(),
-                    steps = PassphraseGenerator.MAX_WORDS - PassphraseGenerator.MIN_WORDS - 1,
-                    colors = SliderDefaults.colors(
-                        thumbColor = SvColors.accent,
-                        activeTrackColor = SvColors.accent,
-                        inactiveTrackColor = SvColors.elevated
-                    )
+                    steps = PassphraseGenerator.MAX_WORDS - PassphraseGenerator.MIN_WORDS - 1
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
@@ -116,15 +112,10 @@ fun PasswordGeneratorDialog(
                     Text("Length", style = SvType.label.copy(color = SvColors.textSecondary), modifier = Modifier.weight(1f))
                     Text("${options.length} characters", style = SvType.label.copy(color = SvColors.textPrimary))
                 }
-                Slider(
+                SvSlider(
                     value = options.length.toFloat(),
                     onValueChange = { update(options.copy(length = it.toInt())) },
-                    valueRange = PasswordGenerator.MIN_LENGTH.toFloat()..PasswordGenerator.MAX_LENGTH.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = SvColors.accent,
-                        activeTrackColor = SvColors.accent,
-                        inactiveTrackColor = SvColors.elevated
-                    )
+                    valueRange = PasswordGenerator.MIN_LENGTH.toFloat()..PasswordGenerator.MAX_LENGTH.toFloat()
                 )
             }
 

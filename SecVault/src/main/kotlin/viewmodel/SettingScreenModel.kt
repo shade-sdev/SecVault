@@ -10,10 +10,10 @@ import core.models.Result
 import core.models.UiState
 import core.models.dto.GoogleDriveConfigDto
 import core.models.enumeration.FileExtensions
-import core.security.SecurityContext
-import core.service.ExcelImportService
-import core.service.ExcelExportService
 import core.security.AuthenticationManager
+import core.security.SecurityContext
+import core.service.ExcelExportService
+import core.service.ExcelImportService
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -496,7 +496,8 @@ class SettingScreenModel(
         }
         screenModelScope.launch(dispatcher) {
             _settingState.value = UiState.Loading
-            when (val result = googleDriveConfigRepository.updateShareEmail(SecurityContext.getUserId!!, email)) {
+            // Also the account email (shown on the Profile page): they're one address.
+            when (val result = core.service.AccountEmail.update(email, shareRequired = true)) {
                 is Result.Success -> {
                     _shareEmailConfirmed.value = true
                     _settingState.value = UiState.Success(true, "Backups will be shared with $email")

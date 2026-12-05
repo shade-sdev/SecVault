@@ -12,6 +12,11 @@ sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Two updaters would download into the same update.zip and break each other's install, so a second
+        // launch (a double-click on the shortcut) just exits.
+        using var single = new System.Threading.Mutex(true, @"Local\SecVaultUpdater", out var first);
+        if (!first) return;
+
         Models.UpdaterModel.CleanupOldExecutable();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

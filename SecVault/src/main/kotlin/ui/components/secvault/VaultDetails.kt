@@ -1,10 +1,7 @@
 package ui.components.secvault
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -13,6 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
@@ -22,22 +22,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mohamedrejeb.richeditor.ui.material3.RichText
+import core.bestEffort
 import core.models.DefaultMenuItem
 import core.models.PasswordCategory
 import core.models.SelectedCredential
-import core.models.view.CreditCardView
-import core.models.view.NoteView
-import core.models.view.PasswordHistoryView
-import core.models.view.PasswordView
-import core.models.view.AttachmentView
+import core.models.view.*
 import core.security.PasswordStrength
 import core.security.Totp
 import kotlinx.coroutines.delay
@@ -83,7 +78,12 @@ fun VaultDetails(
     Box(modifier.fillMaxHeight().background(Color(0x0FFFFFFF))) {
         AnimatedContent(
             targetState = selection,
-            transitionSpec = { fadeIn(tween(SvMotion.normal)) togetherWith fadeOut(tween(SvMotion.fast)) },
+            // A new entry rises in while the old one fades away.
+            transitionSpec = {
+                (fadeIn(tween(svDuration(260), easing = SvEasing.Decelerate)) +
+                        slideInVertically(tween(svDuration(320), easing = SvEasing.Emphasized)) { 18 }) togetherWith
+                        fadeOut(tween(svDuration(120), easing = SvEasing.Accelerate))
+            },
             contentKey = { it.getId() }
         ) { current ->
             if (!current.isSelected()) {
@@ -98,16 +98,19 @@ fun VaultDetails(
                         .padding(horizontal = SvSpace.xxl, vertical = SvSpace.xl),
                     verticalArrangement = Arrangement.spacedBy(SvSpace.lg)
                 ) {
-                    DetailsHeader(current, showDeleted, reuse, onFavorite, onEdit, onClone, onDelete, onRestore, onPurge, onAutoType, autoTypeAvailable)
+                    // Sections cascade in, top to bottom.
+                    Column(Modifier.fillMaxWidth().svEnter(0), verticalArrangement = Arrangement.spacedBy(SvSpace.lg)) {
+                        DetailsHeader(current, showDeleted, reuse, onFavorite, onEdit, onClone, onDelete, onRestore, onPurge, onAutoType, autoTypeAvailable)
+                    }
                     current.password?.let {
-                        PasswordDetails(it, reuse[it.id] ?: 0, onCopied)
+                        Column(Modifier.fillMaxWidth().svEnter(1), verticalArrangement = Arrangement.spacedBy(SvSpace.lg)) { PasswordDetails(it, reuse[it.id] ?: 0, onCopied) }
                         if (!showDeleted) {
-                            Attachments(it, attachments, onAddAttachment, onSaveAttachment, onDeleteAttachment, onSshAdd, onSshRemove)
-                            PasswordHistory(history, onCopied, onRestoreVersion)
+                            Column(Modifier.fillMaxWidth().svEnter(2), verticalArrangement = Arrangement.spacedBy(SvSpace.lg)) { Attachments(it, attachments, onAddAttachment, onSaveAttachment, onDeleteAttachment, onSshAdd, onSshRemove) }
+                            Column(Modifier.fillMaxWidth().svEnter(3), verticalArrangement = Arrangement.spacedBy(SvSpace.lg)) { PasswordHistory(history, onCopied, onRestoreVersion) }
                         }
                     }
-                    current.creditCard?.let { CardDetails(it, onCopied) }
-                    current.note?.let { NoteDetails(it) }
+                    current.creditCard?.let { Column(Modifier.fillMaxWidth().svEnter(1), verticalArrangement = Arrangement.spacedBy(SvSpace.lg)) { CardDetails(it, onCopied) } }
+                    current.note?.let { Column(Modifier.fillMaxWidth().svEnter(1), verticalArrangement = Arrangement.spacedBy(SvSpace.lg)) { NoteDetails(it) } }
                 }
             }
         }
@@ -164,7 +167,8 @@ private fun DetailsHeader(
                 if (selection.isFavorite()) "Remove from favorites" else "Add to favorites",
                 onClick = onFavorite,
                 tint = if (selection.isFavorite()) SvColors.highlight else SvColors.textSecondary,
-                tile = true
+                tile = true,
+                modifier = Modifier.svBump(selection.isFavorite(), to = 1.3f)
             )
             if (selection.password != null && autoTypeAvailable) {
                 SvIconButton(Icons.Default.Keyboard, "Auto-Type into the previous window", onClick = onAutoType, tile = true)
@@ -309,7 +313,7 @@ private fun Attachments(
                         modifier = Modifier.padding(vertical = SvSpace.sm)
                     ) {
                         Icon(
-                            if (isSshKey) Icons.Default.VpnKey else Icons.Default.InsertDriveFile, null,
+                            if (isSshKey) Icons.Default.VpnKey else Icons.AutoMirrored.Filled.InsertDriveFile, null,
                             tint = if (isSshKey) SvColors.highlight else SvColors.textMuted, modifier = Modifier.size(18.dp)
                         )
                         Column(Modifier.weight(1f)) {
@@ -323,8 +327,8 @@ private fun Attachments(
                             )
                         }
                         if (isSshKey) {
-                            SvIconButton(Icons.Default.Login, "Add to SSH agent", onClick = onSshAdd, size = 30, tile = true)
-                            SvIconButton(Icons.Default.Logout, "Remove from SSH agent", onClick = onSshRemove, size = 30, tile = true)
+                            SvIconButton(Icons.AutoMirrored.Filled.Login, "Add to SSH agent", onClick = onSshAdd, size = 30, tile = true)
+                            SvIconButton(Icons.AutoMirrored.Filled.Logout, "Remove from SSH agent", onClick = onSshRemove, size = 30, tile = true)
                         }
                         SvIconButton(Icons.Default.Download, "Save a copy", onClick = { onSave(file) }, size = 30, tile = true)
                         SvIconButton(Icons.Default.Delete, "Remove attachment", onClick = { confirm = file }, size = 30, tile = true)
@@ -421,7 +425,6 @@ private fun PasswordHistory(
 
 @Composable
 private fun HistorySecret(password: String, onCopied: (String) -> Unit) {
-    val clipboard = LocalClipboardManager.current
     var revealed by remember(password) { mutableStateOf(false) }
     Text(
         if (revealed) password else "•".repeat(8),
@@ -435,7 +438,7 @@ private fun HistorySecret(password: String, onCopied: (String) -> Unit) {
         onClick = { revealed = !revealed }, size = 30, tile = true
     )
     SvIconButton(Icons.Default.ContentCopy, "Copy old password", onClick = {
-        clipboard.copySecret(password)
+        copySecret(password)
         onCopied("Old password")
     }, size = 30, tile = true)
 }
@@ -488,6 +491,7 @@ private fun CardPreview(view: CreditCardView) {
     }
 }
 
+@OptIn(com.mohamedrejeb.richeditor.annotation.ExperimentalRichTextApi::class)
 @Composable
 private fun NoteDetails(view: NoteView) {
     val state = rememberSvRichTextState()
@@ -520,7 +524,6 @@ private fun DetailField(
     multiline: Boolean = false,
 ) {
     if (value.isBlank()) return
-    val clipboard = LocalClipboardManager.current
     var revealed by remember(value) { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
 
@@ -535,12 +538,15 @@ private fun DetailField(
         Column(Modifier.padding(vertical = SvSpace.lg), verticalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
             Text(label, style = SvType.body.copy(color = SvColors.textMuted, fontSize = 16.sp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.sm)) {
-                val shown = if (secret && !revealed) "•".repeat(value.length.coerceIn(8, 16)) else value
-                val style = (if (monospace || (secret && revealed)) SvType.mono else SvType.body)
-                    .copy(color = if (link) SvColors.textPrimary else SvColors.textPrimary, fontSize = 16.sp)
                 SelectionContainer(Modifier.weight(1f, fill = false)) {
-                    if (multiline) Text(shown, style = style)
-                    else Text(shown, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Dots and the revealed secret crossfade.
+                    Crossfade(revealed, animationSpec = tween(svDuration(180)), label = "reveal") { isRevealed ->
+                        val text = if (secret && !isRevealed) "•".repeat(value.length.coerceIn(8, 16)) else value
+                        val textStyle = (if (monospace || (secret && isRevealed)) SvType.mono else SvType.body)
+                            .copy(color = SvColors.textPrimary, fontSize = 16.sp)
+                        if (multiline) Text(text, style = textStyle)
+                        else Text(text, style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 Spacer(Modifier.width(SvSpace.xs))
                 if (secret) {
@@ -557,13 +563,14 @@ private fun DetailField(
                     if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
                     if (copied) "Copied" else "Copy $label",
                     onClick = {
-                        clipboard.copySecret(value)
+                        copySecret(value)
                         copied = true
                         onCopied(label)
                     },
                     tint = if (copied) SvColors.success else SvColors.textPrimary,
                     size = 32,
-                    tile = true
+                    tile = true,
+                    modifier = Modifier.svBump(copied)
                 )
             }
         }
@@ -596,7 +603,7 @@ fun strengthColor(percent: Int): Color = when {
 
 private fun openUrl(url: String) {
     val target = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
-    runCatching {
+    bestEffort {
         if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(URI(target))
     }
 }

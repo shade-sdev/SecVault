@@ -9,7 +9,7 @@ import core.models.view.SshAgentSettings
 import core.security.Passkey
 import core.service.EntryClone
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import repository.password.Password
 import repository.password.PasswordHistory
 import testutil.TestVault

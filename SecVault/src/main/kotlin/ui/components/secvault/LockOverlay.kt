@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -19,11 +19,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.screenModelScope
+import core.bestEffort
 import core.models.Result
 import core.security.SecurityContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import ui.components.design.*
+import ui.components.design.SvButton
+import ui.components.design.SvButtonStyle
+import ui.components.design.SvTextField
 import ui.theme.*
 import viewmodel.SecVaultScreenModel
 
@@ -40,7 +43,7 @@ fun LockOverlay(viewModel: SecVaultScreenModel, onSignOut: () -> Unit) {
     var keyFile by remember { mutableStateOf(if (keyFileRequired) LastKeyFile.load() else null) }
     val yubiKeySlot = remember { viewModel.yubiKeySlot() }
 
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { bestEffort { focus.requestFocus() } }
 
     fun unlock() {
         if (masterPassword.isBlank() || busy) return
@@ -76,15 +79,16 @@ fun LockOverlay(viewModel: SecVaultScreenModel, onSignOut: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(SvSpace.lg)
         ) {
+            // The padlock pops in, floats gently, and shakes with a wrong password.
             Box(
-                Modifier.size(64.dp).clip(SvShapes.lg).background(SvColors.elevated),
+                Modifier.svPopIn(0.6f).svFloat().svShake(error).size(64.dp).clip(SvShapes.lg).background(SvColors.elevated),
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Default.Lock, null, tint = SvColors.highlight, modifier = Modifier.size(30.dp)) }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(SvSpace.xs)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(SvSpace.xs), modifier = Modifier.svEnter(1)) {
                 Text("Vault locked", style = SvType.headline.copy(color = SvColors.textPrimary))
                 Text(
-                    "Enter your master password, ${SecurityContext.authenticatedUser?.userName ?: ""}.",
+                    "Enter your master password, ${core.ProfileState.profile.displayName ?: SecurityContext.authenticatedUser?.userName ?: ""}.",
                     style = SvType.bodySmall.copy(color = SvColors.textSecondary),
                     textAlign = TextAlign.Center
                 )
@@ -99,7 +103,7 @@ fun LockOverlay(viewModel: SecVaultScreenModel, onSignOut: () -> Unit) {
                 error = error,
                 focusRequester = focus,
                 onSubmit = ::unlock,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().svEnter(2)
             )
 
             if (keyFileRequired) {
@@ -150,7 +154,7 @@ fun LockOverlay(viewModel: SecVaultScreenModel, onSignOut: () -> Unit) {
                 icon = Icons.Default.LockOpen,
                 enabled = masterPassword.isNotBlank(),
                 loading = busy,
-                modifier = Modifier.fillMaxWidth().height(44.dp)
+                modifier = Modifier.fillMaxWidth().height(44.dp).svEnter(3)
             )
             SvButton("Sign out", onClick = onSignOut, style = SvButtonStyle.Ghost)
         }

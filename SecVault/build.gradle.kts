@@ -1,29 +1,39 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
-val voyagerVersion: String by project
-val exposedVersion: String by project
-val koinVersion: String by project
-val sqliteVersion: String by project
-val flywayVersion: String by project
-val hikariVersion: String by project
-val sl4jVersion: String by project
-val logbackVersion: String by project
-val coroutineVersion: String by project
-val jacksonVersion: String by project
-val oneTimeVersion: String by project
-val toastVersion: String by project
-val richEditorVersion: String by project
-val googleApiClient: String by project
-val googleOAuthClient: String by project
-val googleDriveApi: String by project
-val googleAuthLibrary: String by project
-val apachePoiApi: String by project
-val jnaVersion: String by project
-val bouncyCastleVersion: String by project
-val kotpassVersion: String by project
+fun gradleProperty(name: String): String = providers.gradleProperty(name).get()
 
-val applicationName: String by project
-val applicationVersion: String by project
+val composeVersion = gradleProperty("compose.version")
+
+val voyagerVersion = gradleProperty("voyagerVersion")
+val exposedVersion = gradleProperty("exposedVersion")
+val koinVersion = gradleProperty("koinVersion")
+val sqliteVersion = gradleProperty("sqliteVersion")
+val flywayVersion = gradleProperty("flywayVersion")
+val hikariVersion = gradleProperty("hikariVersion")
+val sl4jVersion = gradleProperty("sl4jVersion")
+val logbackVersion = gradleProperty("logbackVersion")
+val coroutineVersion = gradleProperty("coroutineVersion")
+val jacksonVersion = gradleProperty("jacksonVersion")
+val oneTimeVersion = gradleProperty("oneTimeVersion")
+val toastVersion = gradleProperty("toastVersion")
+val richEditorVersion = gradleProperty("richEditorVersion")
+val googleApiClient = gradleProperty("googleApiClient")
+val googleOAuthClient = gradleProperty("googleOAuthClient")
+val googleDriveApi = gradleProperty("googleDriveApi")
+val googleAuthLibrary = gradleProperty("googleAuthLibrary")
+val apachePoiApi = gradleProperty("apachePoiApi")
+val jnaVersion = gradleProperty("jnaVersion")
+val bouncyCastleVersion = gradleProperty("bouncyCastleVersion")
+val kotpassVersion = gradleProperty("kotpassVersion")
+val materialIconsVersion = gradleProperty("materialIconsVersion")
+val log4jVersion = gradleProperty("log4jVersion")
+val libpam4jVersion = gradleProperty("libpam4jVersion")
+val okioVersion = gradleProperty("okioVersion")
+val guavaVersion = gradleProperty("guavaVersion")
+val junitVersion = gradleProperty("junitVersion")
+
+val applicationName = gradleProperty("applicationName")
+val applicationVersion = gradleProperty("applicationVersion")
 val outputDir = layout.buildDirectory.dir("compose/binaries/main/app/SecVault")
 
 plugins {
@@ -33,71 +43,83 @@ plugins {
 }
 
 group = "shade.dev.local"
-version = "0.6.1-SNAPSHOT"
+version = "$applicationVersion-SNAPSHOT"
 
 repositories {
     mavenCentral()
-    maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
     google()
 }
 
 dependencies {
-    implementation(compose.desktop.currentOs)
-    implementation(compose.materialIconsExtended)
-    implementation(compose.material3)
+    // One artifact with the native binaries for every desktop OS; packaging drops the ones a build doesn't target.
+    implementation("org.jetbrains.compose.desktop:desktop:$composeVersion")
+    implementation("org.jetbrains.compose.material3:material3:$composeVersion")
+    // The extended icon set stopped at 1.7.3 (its final release); it still works with newer Compose.
+    implementation("org.jetbrains.compose.material:material-icons-extended:$materialIconsVersion")
 
     implementation("cafe.adriel.voyager:voyager-navigator:$voyagerVersion")
     implementation("cafe.adriel.voyager:voyager-transitions:$voyagerVersion")
     implementation("cafe.adriel.voyager:voyager-screenmodel:$voyagerVersion")
-    implementation("cafe.adriel.voyager", "voyager-koin", voyagerVersion)
+    implementation("cafe.adriel.voyager:voyager-koin:$voyagerVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:$coroutineVersion")
 
     implementation("io.insert-koin:koin-core:$koinVersion")
     implementation("io.insert-koin:koin-compose:$koinVersion")
     implementation("io.insert-koin:koin-logger-slf4j:$koinVersion")
 
-    implementation("org.flywaydb", "flyway-core", flywayVersion)
-    implementation("org.xerial", "sqlite-jdbc", sqliteVersion)
-    implementation("com.zaxxer", "HikariCP", hikariVersion)
+    implementation("org.flywaydb:flyway-core:$flywayVersion")
+    implementation("org.xerial:sqlite-jdbc:$sqliteVersion")
+    implementation("com.zaxxer:HikariCP:$hikariVersion")
 
-    implementation("org.jetbrains.exposed", "exposed-core", exposedVersion)
-    implementation("org.jetbrains.exposed", "exposed-dao", exposedVersion)
-    implementation("org.jetbrains.exposed", "exposed-jdbc", exposedVersion)
-    implementation("org.jetbrains.exposed", "exposed-java-time", exposedVersion)
+    implementation("org.jetbrains.exposed:exposed-core:$exposedVersion")
+    implementation("org.jetbrains.exposed:exposed-dao:$exposedVersion")
+    implementation("org.jetbrains.exposed:exposed-jdbc:$exposedVersion")
+    implementation("org.jetbrains.exposed:exposed-java-time:$exposedVersion")
 
-    implementation("com.fasterxml.jackson.core", "jackson-databind", jacksonVersion)
-    implementation("com.fasterxml.jackson.module", "jackson-module-kotlin", jacksonVersion)
-    implementation("com.fasterxml.jackson.dataformat", "jackson-dataformat-yaml", jacksonVersion)
+    implementation("com.fasterxml.jackson.core:jackson-databind:$jacksonVersion")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:$jacksonVersion")
+    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:$jacksonVersion")
 
-    implementation("com.atlassian", "onetime", oneTimeVersion)
+    implementation("com.atlassian:onetime:$oneTimeVersion")
 
-    implementation("com.google.api-client", "google-api-client", googleApiClient)
-    implementation("com.google.oauth-client", "google-oauth-client-jetty", googleOAuthClient)
-    implementation("com.google.apis", "google-api-services-drive", googleDriveApi)
-    implementation("com.google.auth", "google-auth-library-oauth2-http", googleAuthLibrary)
+    implementation("com.google.api-client:google-api-client:$googleApiClient")
+    implementation("com.google.oauth-client:google-oauth-client-jetty:$googleOAuthClient")
+    implementation("com.google.apis:google-api-services-drive:$googleDriveApi")
+    implementation("com.google.auth:google-auth-library-oauth2-http:$googleAuthLibrary")
 
-    implementation("io.github.dokar3", "sonner", toastVersion)
-    implementation("com.mohamedrejeb.richeditor", "richeditor-compose", richEditorVersion)
+    implementation("io.github.dokar3:sonner:$toastVersion")
+    implementation("com.mohamedrejeb.richeditor:richeditor-compose:$richEditorVersion")
 
-    implementation("org.apache.poi", "poi-ooxml", apachePoiApi)
+    implementation("org.apache.poi:poi-ooxml:$apachePoiApi")
+    // POI logs through the Log4j API; send that to SLF4J/Logback like the rest of the app. Without a bridge,
+    // Log4j prints "could not find a logging provider" on first use. Keep in step with the log4j-api POI brings in.
+    runtimeOnly("org.apache.logging.log4j:log4j-to-slf4j:$log4jVersion")
 
-    implementation("org.slf4j", "slf4j-api", sl4jVersion)
-    implementation("ch.qos.logback", "logback-classic", logbackVersion)
+    implementation("org.slf4j:slf4j-api:$sl4jVersion")
+    implementation("ch.qos.logback:logback-classic:$logbackVersion")
 
-    implementation("net.java.dev.jna", "jna", jnaVersion)
-    implementation("net.java.dev.jna", "jna-platform", jnaVersion)
+    implementation("net.java.dev.jna:jna:$jnaVersion")
+    implementation("net.java.dev.jna:jna-platform:$jnaVersion")
     // Account sign-in on macOS and Linux (PAM); Windows uses LogonUser through JNA.
-    implementation("org.kohsuke", "libpam4j", "1.11")
+    implementation("org.kohsuke:libpam4j:$libpam4jVersion")
 
     // Argon2id key derivation.
-    implementation("org.bouncycastle", "bcprov-jdk18on", bouncyCastleVersion)
+    implementation("org.bouncycastle:bcprov-jdk18on:$bouncyCastleVersion")
     // KeePass (KDBX 3.1/4.x) files, for import/export compatible with KeePassXC.
-    implementation("app.keemobile", "kotpass", kotpassVersion)
-    implementation("com.squareup.okio", "okio", "3.9.0")
+    implementation("app.keemobile:kotpass:$kotpassVersion")
+    implementation("com.squareup.okio:okio:$okioVersion")
+
+    constraints {
+        // Guava comes in through the Google API, auth and HTTP libraries. 33.7.2 and older are open to hash
+        // flooding in HashBiMap/LinkedHashMultimap (CVE-2026-118042); drop this once they require 33.8.0+ themselves.
+        implementation("com.google.guava:guava:$guavaVersion") {
+            because("CVE-2026-118042: hash flooding in Guava before 33.8.0")
+        }
+    }
 
     testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter", "junit-jupiter", "5.10.2")
-    testRuntimeOnly("org.junit.platform", "junit-platform-launcher")
+    testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 // The packaged app runs with the prod profile (jvmArgs below), which reads application-prod.yaml next to the exe.
@@ -107,6 +129,21 @@ tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
         jvmArgs = jvmArgs.orEmpty().filterNot { it.startsWith("-Dapp.profile=") } + "-Dapp.profile=dev"
     }
 }
+
+// Puts applicationVersion (gradle.properties) on the classpath as version.properties, read by core.AppVersion,
+// so the app shows the version it was built as.
+val generateVersionResource = tasks.register("generateVersionResource") {
+    val version = applicationVersion
+    val outDir = layout.buildDirectory.dir("generated/version")
+    inputs.property("version", version)
+    outputs.dir(outDir)
+    doLast {
+        val file = outDir.get().file("version.properties").asFile
+        file.parentFile.mkdirs()
+        file.writeText("version=$version\n")
+    }
+}
+sourceSets.main { resources.srcDir(generateVersionResource) }
 
 tasks.test {
     useJUnitPlatform()
@@ -205,4 +242,17 @@ tasks.register("releaseAppImage") {
 
 tasks.named("releaseAppImage") {
     dependsOn(tasks.matching { it.name.startsWith("packageAppImage") })
+}
+// Renders src/main/resources/assets/icon.svg into icon.png, icon.ico and the updater's icon.ico.
+tasks.register<JavaExec>("generateIcons") {
+    group = "production"
+    description = "Renders the app icon SVG into PNG and ICO files"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("tools.IconGeneratorKt")
+    args(
+        file("src/main/resources/assets/icon.svg").absolutePath,
+        file("src/main/resources/assets/icon.png").absolutePath,
+        file("src/main/resources/assets/icon.ico").absolutePath,
+        file("${projectDir.parent}/SecVaultUpdater/SecVaultUpdater/Assets/icon.ico").absolutePath,
+    )
 }

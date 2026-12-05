@@ -16,6 +16,15 @@ public class MainWindowViewModel : ViewModelBase
     private int         _progressValue;
     private bool        _isInstalling;
     private string?     _statusText;
+    private string?     _versionText;
+    private readonly string _currentVersion = UpdaterModel.GetCurrentVersion();
+
+    /// <summary>The installed version, then "installed → new" once an update is found.</summary>
+    public string? VersionText
+    {
+        get => _versionText;
+        private set => this.RaiseAndSetIfChanged(ref _versionText, value);
+    }
 
     public string? StatusText
     {
@@ -53,6 +62,7 @@ public class MainWindowViewModel : ViewModelBase
     {
         CheckForUpdatesCommand = ReactiveCommand.CreateFromTask(CheckForUpdates);
         LaunchMainAppCommand   = ReactiveCommand.Create(LaunchMainApp);
+        VersionText            = $"Installed version: {Display(_currentVersion)}";
 
         // Run through the command on the UI thread: the button is disabled while it runs, bindings are updated on
         // the UI thread, and the error dialog can open (it can't be shown from a background thread, which used to
@@ -67,16 +77,19 @@ public class MainWindowViewModel : ViewModelBase
             UpdateState = UpdateState.CheckingUpdates;
             var updateInfo = await UpdaterModel.GetUpdateInfo(UpdaterModel.UpdateJsonUrl);
 
-            if (Version.Parse(updateInfo.Version) > Version.Parse(UpdaterModel.GetCurrentVersion()))
+            if (Version.Parse(updateInfo.Version) > Version.Parse(_currentVersion))
             {
                 // Refuse before downloading anything if update.json isn't signed with the release key.
                 UpdaterModel.VerifySignature(updateInfo);
                 UpdateState = UpdateState.UpdateFound;
+                StatusText  = $"Downloading SecVault {updateInfo.Version}...";
+                VersionText = $"Updating from {Display(_currentVersion)} to {updateInfo.Version}";
                 await DownloadUpdate(updateInfo);
             }
             else
             {
                 UpdateState = UpdateState.UpToDate;
+                VersionText = $"SecVault {Display(_currentVersion)} is the latest version";
                 LaunchMainApp();
             }
         }
@@ -133,6 +146,9 @@ public class MainWindowViewModel : ViewModelBase
             IsInstalling = false;
         }
     }
+
+    /// <summary>"0.0.0" means app.json is missing, so the installed version isn't known.</summary>
+    private static string Display(string version) => version == "0.0.0" ? "unknown" : version;
 
     private async Task Fail(Exception ex)
     {

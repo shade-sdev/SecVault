@@ -1,17 +1,9 @@
 package ui.screens
 
-import androidx.compose.runtime.rememberCoroutineScope
-
-import kotlinx.coroutines.Dispatchers
-
-import kotlinx.coroutines.withContext
-
-import kotlinx.coroutines.launch
-
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material3.Text
@@ -25,18 +17,17 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import com.dokar.sonner.ToastType
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
+import core.bestEffort
 import core.models.DefaultMenuItem
 import core.models.FormType
 import core.models.UiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ui.components.design.*
 import ui.components.forms.passwordmgnt.CreditCardForm
 import ui.components.forms.passwordmgnt.NoteForm
-import ui.components.secvault.LockOverlay
-import ui.components.secvault.MultiSelectPanel
-import ui.components.secvault.VaultDetails
-import ui.components.secvault.VaultList
-import ui.components.secvault.VaultSidebar
-import ui.components.secvault.noun
+import ui.components.secvault.*
 import ui.theme.SvColors
 import ui.theme.SvType
 import viewmodel.SecVaultScreenModel
@@ -105,7 +96,7 @@ class SecVaultScreen : Screen {
             if (locked) return@LaunchedEffect
             AppShortcuts.events.collect { shortcut ->
                 when (shortcut) {
-                    Shortcut.Search -> runCatching { searchFocus.requestFocus() }
+                    Shortcut.Search -> bestEffort { searchFocus.requestFocus() }
                     Shortcut.New -> if (!showDeleted) openEditor(edit = false)
                     Shortcut.Save -> {}
                     Shortcut.Clone -> openClone()
@@ -130,7 +121,8 @@ class SecVaultScreen : Screen {
                     onSettings = { navigator?.push(SettingScreen()) },
                     onLock = { screenModel.lock() },
                     onSignOut = ::signOut,
-                    onHealth = { navigator?.push(HealthScreen()) }
+                    onHealth = { navigator?.push(HealthScreen()) },
+                    onProfile = { navigator?.push(ProfileScreen()) }
                 )
                 VaultList(screenModel, searchFocus, onNew = { openEditor(edit = false) })
                 if (checked.size > 1) MultiSelectPanel(

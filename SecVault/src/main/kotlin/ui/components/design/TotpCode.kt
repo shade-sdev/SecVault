@@ -1,6 +1,9 @@
 package ui.components.design
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -10,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import core.security.Totp
@@ -29,7 +31,6 @@ fun TotpCode(secret: String, onCopied: (() -> Unit)? = null, large: Boolean = tr
     val config = remember(secret) { Totp.parse(secret) } ?: return
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var copied by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(config) {
         while (true) {
@@ -70,7 +71,7 @@ fun TotpCode(secret: String, onCopied: (() -> Unit)? = null, large: Boolean = tr
             if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
             if (copied) "Copied" else "Copy code",
             onClick = {
-                clipboard.copySecret(code)
+                copySecret(code)
                 copied = true
                 onCopied?.invoke()
             },

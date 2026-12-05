@@ -2,9 +2,10 @@ package repository.google.impl
 
 import core.models.Result
 import core.models.dto.GoogleDriveConfigDto
-import org.jetbrains.exposed.sql.Database
-import org.jetbrains.exposed.sql.statements.api.ExposedBlob
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.statements.api.ExposedBlob
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.Logger
 import repository.common.errors.DatabaseError
 import repository.google.GoogleDriveConfig

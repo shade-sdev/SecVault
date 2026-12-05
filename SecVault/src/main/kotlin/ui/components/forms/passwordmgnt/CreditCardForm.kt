@@ -5,8 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -14,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,6 +24,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import com.dokar.sonner.ToastType
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
+import core.bestEffort
 import core.models.FormType
 import core.models.UiState
 import core.models.view.CreditCardView
@@ -64,7 +64,7 @@ class CreditCardForm(creditCard: CreditCardView?, formType: FormType) : Screen {
         val creating = _formType == FormType.CREATION
         val ownerField = validator.getField(CreditCardFormFieldName.CARD_OWNER)!!
 
-        LaunchedEffect(Unit) { if (creating) runCatching { nameFocus.requestFocus() } }
+        LaunchedEffect(Unit) { if (creating) bestEffort { nameFocus.requestFocus() } }
         val initial = rememberInitialValues(validator, CreditCardFormFieldName.entries)
         val owner = users.find { it.id.value.toString() == ownerField.value.value }
 

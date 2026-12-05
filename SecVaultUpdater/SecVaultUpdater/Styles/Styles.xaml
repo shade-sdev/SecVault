@@ -19,6 +19,13 @@
         <Setter Property="MaxWidth" Value="400" />
     </Style>
 
+    <Style Selector="TextBlock.VersionText">
+        <Setter Property="Foreground" Value="#9A9AB0" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+
     <!-- Progress bar styles -->
     <Style Selector="ProgressBar.UpdateProgress">
         <Setter Property="Height" Value="30" />

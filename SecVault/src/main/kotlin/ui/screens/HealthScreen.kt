@@ -1,9 +1,11 @@
 package ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -24,10 +26,9 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import core.models.FormType
 import core.security.PasswordHealth
 import ui.components.design.*
-import ui.theme.SvColors
-import ui.theme.SvSpace
-import ui.theme.SvType
+import ui.theme.*
 import viewmodel.HealthScreenModel
+import kotlin.math.roundToInt
 
 class HealthScreen : Screen {
 
@@ -99,8 +100,8 @@ class HealthScreen : Screen {
                         }
                     } else {
                         item { SvSectionTitle("Needs attention (${current.issues.size})") }
-                        items(current.issues, key = { it.entry.id }) { issue ->
-                            IssueRow(issue) {
+                        itemsIndexed(current.issues, key = { _, it -> it.entry.id }) { index, issue ->
+                            IssueRow(issue, Modifier.svEnter(index + 6, play = index < 12)) {
                                 navigator?.push(PasswordMgntScreen(issue.entry, FormType.MODIFIATION))
                             }
                         }
@@ -114,7 +115,10 @@ class HealthScreen : Screen {
 @Composable
 private fun Summary(report: PasswordHealth.Report) {
     Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.md), verticalAlignment = Alignment.CenterVertically) {
-        SvCard(Modifier.width(180.dp).height(132.dp)) {
+        // The ring fills and the score counts up to the result.
+        val filled = remember(report) { Animatable(0f) }
+        LaunchedEffect(report) { filled.animateTo(1f, tween(svDuration(1100), easing = SvEasing.Emphasized)) }
+        SvCard(Modifier.width(180.dp).height(132.dp).svEnter(0)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val color = when {
                     report.score >= 80 -> SvColors.success
@@ -122,21 +126,21 @@ private fun Summary(report: PasswordHealth.Report) {
                     else -> SvColors.danger
                 }
                 CircularProgressIndicator(
-                    progress = { report.score / 100f }, color = color, trackColor = SvColors.elevated,
+                    progress = { report.score / 100f * filled.value }, color = color, trackColor = SvColors.elevated,
                     strokeWidth = 8.dp, strokeCap = StrokeCap.Round, modifier = Modifier.size(96.dp)
                 )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${report.score}", style = SvType.display.copy(color = SvColors.textPrimary))
+                    Text("${(report.score * filled.value).roundToInt()}", style = SvType.display.copy(color = SvColors.textPrimary))
                     Text("score", style = SvType.caption.copy(color = SvColors.textMuted))
                 }
             }
         }
-        Stat(Modifier.weight(1f), Icons.Default.GppBad, "Breached",
+        Stat(Modifier.weight(1f).svEnter(1), Icons.Default.GppBad, "Breached",
             if (report.breachesChecked) report.count(PasswordHealth.Kind.BREACHED).toString() else "–", SvColors.danger)
-        Stat(Modifier.weight(1f), Icons.Default.ContentCopy, "Reused", report.count(PasswordHealth.Kind.REUSED).toString(), SvColors.warning)
-        Stat(Modifier.weight(1f), Icons.Default.GppMaybe, "Weak", report.count(PasswordHealth.Kind.WEAK).toString(), SvColors.warning)
-        Stat(Modifier.weight(1f), Icons.Default.EventBusy, "Expired", report.count(PasswordHealth.Kind.EXPIRED).toString(), SvColors.danger)
-        Stat(Modifier.weight(1f), Icons.Default.History, "Old", report.count(PasswordHealth.Kind.OLD).toString(), SvColors.textSecondary)
+        Stat(Modifier.weight(1f).svEnter(2), Icons.Default.ContentCopy, "Reused", report.count(PasswordHealth.Kind.REUSED).toString(), SvColors.warning)
+        Stat(Modifier.weight(1f).svEnter(3), Icons.Default.GppMaybe, "Weak", report.count(PasswordHealth.Kind.WEAK).toString(), SvColors.warning)
+        Stat(Modifier.weight(1f).svEnter(4), Icons.Default.EventBusy, "Expired", report.count(PasswordHealth.Kind.EXPIRED).toString(), SvColors.danger)
+        Stat(Modifier.weight(1f).svEnter(5), Icons.Default.History, "Old", report.count(PasswordHealth.Kind.OLD).toString(), SvColors.textSecondary)
     }
 }
 
@@ -155,8 +159,8 @@ private fun Icon(icon: ImageVector, color: Color) =
     androidx.compose.material3.Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
 
 @Composable
-private fun IssueRow(issue: PasswordHealth.Issue, onFix: () -> Unit) {
-    SvCard(Modifier.fillMaxWidth(), padding = SvSpace.md) {
+private fun IssueRow(issue: PasswordHealth.Issue, modifier: Modifier = Modifier, onFix: () -> Unit) {
+    SvCard(modifier.fillMaxWidth(), padding = SvSpace.md) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.md)) {
             SvAvatar(issue.entry.name, size = 40.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SvSpace.xs)) {

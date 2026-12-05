@@ -1,5 +1,6 @@
 package core.security
 
+import core.bestEffort
 import core.models.view.CustomField
 import java.nio.ByteBuffer
 import java.security.KeyFactory
@@ -7,7 +8,7 @@ import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
-import java.util.Base64
+import java.util.*
 
 /**
  * A passkey (WebAuthn credential) stored on a login, in the same attributes KeePassXC uses, so passkeys move
@@ -66,7 +67,7 @@ data class Passkey(
         )
         val spec = PKCS8EncodedKeySpec(der)
         for (type in listOf("EC", "Ed25519", "RSA")) {
-            runCatching { return KeyFactory.getInstance(type).generatePrivate(spec) }
+            bestEffort { return KeyFactory.getInstance(type).generatePrivate(spec) }
         }
         throw IllegalArgumentException("The passkey's private key couldn't be read.")
     }

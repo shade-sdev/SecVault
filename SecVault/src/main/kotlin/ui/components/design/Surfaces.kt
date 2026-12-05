@@ -109,18 +109,18 @@ fun SvEmptyState(
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            Modifier.size(56.dp).clip(SvShapes.lg).background(SvColors.card).border(1.dp, SvColors.border, SvShapes.lg),
+            Modifier.svEnter(0).svFloat().size(56.dp).clip(SvShapes.lg).background(SvColors.card).border(1.dp, SvColors.border, SvShapes.lg),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, null, tint = SvColors.textMuted, modifier = Modifier.size(26.dp))
         }
         Spacer(Modifier.height(SvSpace.lg))
-        Text(title, style = SvType.title.copy(color = SvColors.textPrimary), textAlign = TextAlign.Center)
+        Text(title, style = SvType.title.copy(color = SvColors.textPrimary), textAlign = TextAlign.Center, modifier = Modifier.svEnter(1))
         Spacer(Modifier.height(SvSpace.xs))
-        Text(message, style = SvType.bodySmall.copy(color = SvColors.textMuted), textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 300.dp))
+        Text(message, style = SvType.bodySmall.copy(color = SvColors.textMuted), textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 300.dp).svEnter(2))
         if (action != null) {
             Spacer(Modifier.height(SvSpace.lg))
-            action()
+            Column(Modifier.svEnter(3)) { action() }
         }
     }
 }
@@ -167,6 +167,7 @@ fun SvDialog(
     ) {
         Column(
             modifier = modifier
+                .svPopIn()
                 .width(width)
                 .clip(SvShapes.xl)
                 .background(SvColors.surfaceSolid)
@@ -197,7 +198,7 @@ fun SvDialog(
 @Composable
 fun SvLoadingOverlay(text: String = "Working…") {
     Box(Modifier.fillMaxSize().background(SvColors.scrim), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(SvSpace.md)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(SvSpace.md), modifier = Modifier.svPopIn()) {
             CircularProgressIndicator(color = SvColors.accent, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
             Text(text, style = SvType.bodySmall.copy(color = SvColors.textSecondary))
         }

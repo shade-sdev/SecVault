@@ -8,14 +8,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,9 +31,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import ui.theme.*
 import java.awt.Toolkit
@@ -89,6 +88,7 @@ fun SvTextField(
 
         Row(
             modifier = Modifier
+                .svShake(error)
                 .fillMaxWidth()
                 .heightIn(min = 42.dp)
                 .clip(SvShapes.md)
@@ -110,37 +110,50 @@ fun SvTextField(
                 modifier = Modifier.weight(1f).padding(vertical = SvSpace.md),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                val state = rememberSyncedTextFieldState(value) {
+                    onValueChange(it)
+                    refreshCapsLock()
+                }
+                if (state.text.isEmpty() && placeholder.isNotEmpty()) {
                     Text(placeholder, style = SvType.body.copy(color = SvColors.textDisabled))
                 }
+                val textStyle = (if (monospace || (isPassword && revealed)) SvType.mono else SvType.body)
+                    .copy(color = SvColors.textPrimary)
+                val fieldModifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .onFocusChanged { if (it.isFocused) refreshCapsLock() }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyUp) refreshCapsLock()
+                        if (onSubmit != null && (singleLine || isPassword) && event.type == KeyEventType.KeyDown &&
+                            (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                        ) {
+                            onSubmit(); true
+                        } else false
+                    }
                 CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
-                    BasicTextField(
-                        value = value,
-                        onValueChange = {
-                            onValueChange(it)
-                            refreshCapsLock()
-                        },
-                        enabled = enabled,
-                        singleLine = singleLine,
-                        minLines = minLines,
-                        interactionSource = interaction,
-                        cursorBrush = SolidColor(SvColors.accent),
-                        textStyle = (if (monospace || (isPassword && revealed)) SvType.mono else SvType.body)
-                            .copy(color = SvColors.textPrimary),
-                        visualTransformation = if (isPassword && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                            .onFocusChanged { if (it.isFocused) refreshCapsLock() }
-                            .onPreviewKeyEvent { event ->
-                                if (event.type == KeyEventType.KeyUp) refreshCapsLock()
-                                if (onSubmit != null && singleLine && event.type == KeyEventType.KeyDown &&
-                                    (event.key == Key.Enter || event.key == Key.NumPadEnter)
-                                ) {
-                                    onSubmit(); true
-                                } else false
-                            }
-                    )
+                    if (isPassword) {
+                        // Secure field: masked without showing the last typed character, and copy/cut disabled.
+                        BasicSecureTextField(
+                            state = state,
+                            enabled = enabled,
+                            textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                            interactionSource = interaction,
+                            cursorBrush = SolidColor(SvColors.accent),
+                            textStyle = textStyle,
+                            modifier = fieldModifier
+                        )
+                    } else {
+                        BasicTextField(
+                            state = state,
+                            enabled = enabled,
+                            lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(minHeightInLines = minLines),
+                            interactionSource = interaction,
+                            cursorBrush = SolidColor(SvColors.accent),
+                            textStyle = textStyle,
+                            modifier = fieldModifier
+                        )
+                    }
                 }
             }
 
@@ -156,8 +169,13 @@ fun SvTextField(
         }
 
         val message = error ?: if (isPassword && capsLock && focused) "Caps Lock is on" else helper
-        if (message != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.xs)) {
+        // Keyed on the text, so a new error or the Caps Lock warning slides in each time it changes.
+        if (message != null) key(message) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SvSpace.xs),
+                modifier = Modifier.svEnter(offset = 6.dp)
+            ) {
                 if (error != null) Icon(Icons.Default.ErrorOutline, null, tint = SvColors.danger, modifier = Modifier.size(14.dp))
                 Text(
                     message,
@@ -172,6 +190,37 @@ fun SvTextField(
             }
         }
     }
+}
+
+/**
+ * A [TextFieldState] kept in step with a plain [value]/[onValueChange] pair, so callers can keep holding the text
+ * themselves. What the user types is reported through [onValueChange]; when the caller's [value] then differs from
+ * what was last reported (it cleared, filtered, rejected or replaced the text), the field shows the caller's value.
+ */
+@Composable
+internal fun rememberSyncedTextFieldState(value: String, onValueChange: (String) -> Unit): TextFieldState {
+    val state = remember { TextFieldState(value) }
+    val onChange by rememberUpdatedState(onValueChange)
+    val lastReported = remember { mutableStateOf(value) }
+    var reports by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { text ->
+            if (text != lastReported.value) {
+                lastReported.value = text
+                onChange(text)
+                reports++
+            }
+        }
+    }
+    // Re-checked after every report too, so a change the caller turned down is undone.
+    LaunchedEffect(value, reports) {
+        if (value != lastReported.value) {
+            lastReported.value = value
+            state.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    return state
 }
 
 /**
@@ -198,12 +247,12 @@ fun SvSearchField(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(placeholder, style = SvType.body.copy(color = SvColors.textMuted))
+            val state = rememberSyncedTextFieldState(value, onValueChange)
+            if (state.text.isEmpty()) Text(placeholder, style = SvType.body.copy(color = SvColors.textMuted))
             CompositionLocalProvider(LocalTextSelectionColors provides selectionColors) {
                 BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    singleLine = true,
+                    state = state,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     interactionSource = interaction,
                     cursorBrush = SolidColor(SvColors.accent),
                     textStyle = SvType.body.copy(color = SvColors.textPrimary),
@@ -310,13 +359,15 @@ fun SvChip(
     icon: ImageVector? = null,
 ) {
     val background by animateColorAsState(if (selected) SvColors.hover else Color.Transparent, tween(SvMotion.fast))
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
+            .svPress(interaction, pressed = 0.93f)
             .height(30.dp)
             .clip(SvShapes.pill)
             .background(background)
             .border(1.dp, if (selected) SvColors.borderStrong else SvColors.border, SvShapes.pill)
-            .clickable(onClick = onClick)
+            .clickable(interaction, indication = null, onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand)
             .padding(horizontal = SvSpace.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -327,4 +378,35 @@ fun SvChip(
         else if (selected) Icon(Icons.Default.Check, null, tint = color, modifier = Modifier.size(14.dp))
         Text(text, style = SvType.caption.copy(color = color))
     }
+}
+
+/**
+ * Accent-coloured slider. [steps] is the number of stops between the ends, as in Material's slider.
+ */
+@Composable
+fun SvSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    val state = remember(valueRange, steps) { SliderState(value, steps, valueRange) }
+    // Follow the caller's value when it changes from elsewhere (a reset, or a value it adjusted).
+    SideEffect { if (state.value != value) state.value = value }
+    Slider(
+        state = state,
+        onValueChange = {
+            state.value = it
+            onValueChange(it)
+        },
+        onValueChangeFinished = onValueChangeFinished,
+        modifier = modifier,
+        colors = SliderDefaults.colors(
+            thumbColor = SvColors.accent,
+            activeTrackColor = SvColors.accent,
+            inactiveTrackColor = SvColors.elevated
+        )
+    )
 }

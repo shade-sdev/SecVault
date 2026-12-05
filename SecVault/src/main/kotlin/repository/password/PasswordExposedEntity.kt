@@ -1,9 +1,9 @@
 package repository.password
 
-import org.jetbrains.exposed.dao.UUIDEntity
-import org.jetbrains.exposed.dao.UUIDEntityClass
-import org.jetbrains.exposed.dao.id.EntityID
-import org.jetbrains.exposed.sql.javatime.datetime
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
+import org.jetbrains.exposed.v1.dao.java.UUIDEntity
+import org.jetbrains.exposed.v1.dao.java.UUIDEntityClass
+import org.jetbrains.exposed.v1.javatime.datetime
 import repository.AuditableTable
 import repository.user.User
 import repository.user.UsersTable
@@ -63,8 +63,8 @@ class Password(id: EntityID<UUID>) : UUIDEntity(id) {
 }
 
 /** Earlier versions of a login. Values stay encrypted, exactly as they were stored in [PasswordsTable]. */
-object PasswordHistoryTable : org.jetbrains.exposed.dao.id.UUIDTable(name = "password_history") {
-    val password = reference("password_id", PasswordsTable, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
+object PasswordHistoryTable : org.jetbrains.exposed.v1.core.dao.id.java.UUIDTable(name = "password_history") {
+    val password = reference("password_id", PasswordsTable, onDelete = org.jetbrains.exposed.v1.core.ReferenceOption.CASCADE)
     val name = text("name")
     val username = text("username").nullable()
     val email = text("email").nullable()
@@ -92,8 +92,8 @@ class PasswordHistory(id: EntityID<UUID>) : UUIDEntity(id) {
 }
 
 /** Files attached to a login. [name] is encrypted text, [data] encrypted bytes (see [core.security.MasterPasswordManager.encryptBytes]). */
-object PasswordAttachmentsTable : org.jetbrains.exposed.dao.id.UUIDTable(name = "password_attachments") {
-    val password = reference("password_id", PasswordsTable, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
+object PasswordAttachmentsTable : org.jetbrains.exposed.v1.core.dao.id.java.UUIDTable(name = "password_attachments") {
+    val password = reference("password_id", PasswordsTable, onDelete = org.jetbrains.exposed.v1.core.ReferenceOption.CASCADE)
     val name = text("name")
     val size = long("size")
     val data = binary("data")

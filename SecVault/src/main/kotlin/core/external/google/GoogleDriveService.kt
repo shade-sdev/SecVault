@@ -1,13 +1,14 @@
 package core.external.google
 
 import com.google.api.client.googleapis.json.GoogleJsonResponseException
-import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport
 import com.google.api.client.http.ByteArrayContent
+import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.model.Permission
 import com.google.auth.http.HttpCredentialsAdapter
 import com.google.auth.oauth2.GoogleCredentials
+import core.bestEffort
 
 /**
  * Service object for interacting with Google Drive.
@@ -16,7 +17,7 @@ object GoogleDriveService {
 
     fun create(credential: GoogleCredentials): Drive {
         return Drive.Builder(
-            GoogleNetHttpTransport.newTrustedTransport(),
+            NetHttpTransport(),
             GsonFactory.getDefaultInstance(),
             HttpCredentialsAdapter(credential)
         )
@@ -117,7 +118,7 @@ object GoogleDriveService {
         val strayFiles = listAll(drive, "(name contains 'SecVault_Export_' or name contains 'SecVault_Backup') and 'me' in owners")
             .filter { it.id != keepFileId }
         strayFiles.forEach { file ->
-            runCatching { drive.files().delete(file.id).execute() } // may already be gone with its folder
+            bestEffort { drive.files().delete(file.id).execute() } // may already be gone with its folder
         }
 
         return folders.size + strayFiles.size

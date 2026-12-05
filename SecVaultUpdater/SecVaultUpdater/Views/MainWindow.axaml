@@ -3,16 +3,15 @@
         xmlns:vm="using:SecVaultUpdater.ViewModels"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" Width="450" Height="300"
+        mc:Ignorable="d" Width="450" Height="330"
         x:Class="SecVaultUpdater.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Icon="/Assets/icon.ico"
         Title="SecVault Updater"
         Classes="MainWindow">
 
-    <Window.DataContext>
-        <vm:MainWindowViewModel />
-    </Window.DataContext>
+    <!-- The view model is created once, in App.axaml.cs. Creating it here as well started a second update that
+         downloaded into the same update.zip at the same time, so the two runs broke each other's install. -->
 
     <Window.Styles>
         <StyleInclude Source="/Styles/Styles.xaml"/>
@@ -21,30 +20,35 @@
     <!-- Main UI Layout using Grid -->
     <Grid Classes="MainGrid"
           ColumnDefinitions="Auto"
-          RowDefinitions="Auto,Auto,Auto,Auto">
+          RowDefinitions="Auto,Auto,Auto,Auto,Auto">
 
         <!-- Status Text -->
         <TextBlock Text="{Binding StatusText}"
                    Grid.Row="0"
                    Classes="StatusText" />
+
+        <!-- Installed version, then "Updating from x to y" -->
+        <TextBlock Text="{Binding VersionText}"
+                   Grid.Row="1"
+                   Classes="VersionText" />
         
         <!-- Progress Bar -->
         <ProgressBar Minimum="0" 
                      Maximum="100" 
                      Value="{Binding ProgressValue}" 
-                     Grid.Row="1"
+                     Grid.Row="2"
                      Classes="UpdateProgress" />
 
         <!-- Update Button -->
         <Button Content="Check for Updates" 
                 Command="{Binding CheckForUpdatesCommand}" 
-                Grid.Row="2"
+                Grid.Row="3"
                 Classes="ActionButton UpdateButton" />
         
         <!-- Launch App Button -->
         <Button Content="Launch SecVault" 
                 Command="{Binding LaunchMainAppCommand}" 
-                Grid.Row="3"
+                Grid.Row="4"
                 Classes="ActionButton LaunchButton" />
         
     </Grid>

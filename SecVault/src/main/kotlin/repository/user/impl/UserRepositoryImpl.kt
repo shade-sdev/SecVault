@@ -1,10 +1,11 @@
 package repository.user.impl
 
 import core.models.Result
-import org.jetbrains.exposed.sql.Database
-import org.jetbrains.exposed.sql.UUIDColumnType
-import org.jetbrains.exposed.sql.lowerCase
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.java.UUIDColumnType
+import org.jetbrains.exposed.v1.core.lowerCase
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.Logger
 import repository.common.errors.DatabaseError
 import repository.user.User

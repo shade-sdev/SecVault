@@ -1,7 +1,11 @@
 package ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -17,25 +21,23 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import com.dokar.sonner.ToastType
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
+import core.autotype.AutoTypeSequence
+import core.bestEffort
 import core.models.FormType
 import core.models.PasswordCategory
 import core.models.UiState
 import core.models.view.CustomField
 import core.models.view.PasswordView
 import core.models.view.SshAgentSettings
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import ui.components.secvault.EntryIconPicker
-import core.service.CustomFields
-import java.time.LocalDate
 import core.security.PasswordStrength
-import core.security.Totp
-import core.autotype.AutoTypeSequence
 import core.security.SecurityContext
+import core.security.Totp
+import core.service.CustomFields
 import kotlinx.coroutines.delay
 import ui.components.design.*
 import ui.components.dialog.PasswordGeneratorDialog
 import ui.components.forms.*
+import ui.components.secvault.EntryIconPicker
 import ui.components.secvault.strengthColor
 import ui.theme.SvColors
 import ui.theme.SvSpace
@@ -44,6 +46,7 @@ import ui.validators.PasswordFormFieldName
 import ui.validators.passwordFormValidator
 import ui.validators.toPasswordDto
 import viewmodel.PasswordMgntScreenModel
+import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
 
 class PasswordMgntScreen(password: PasswordView?, formType: FormType) : Screen {
@@ -85,7 +88,7 @@ class PasswordMgntScreen(password: PasswordView?, formType: FormType) : Screen {
         val selectedCategories = categoryField.value.value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
         LaunchedEffect(Unit) {
-            if (cloning) runCatching { usernameFocus.requestFocus() } else if (creating) runCatching { nameFocus.requestFocus() }
+            if (cloning) bestEffort { usernameFocus.requestFocus() } else if (creating) bestEffort { nameFocus.requestFocus() }
         }
 
         fun save() {
@@ -107,7 +110,7 @@ class PasswordMgntScreen(password: PasswordView?, formType: FormType) : Screen {
         EditorScaffold(
             title = if (cloning) "Clone password" else if (creating) "New password" else "Edit password",
             subtitle = when {
-                cloning -> "Copy of ${_password?.name.orEmpty()} · enter this account's username and password"
+                cloning -> "Copy of ${_password.name} · enter this account's username and password"
                 creating -> "Saved encrypted in your vault"
                 else -> _password?.name.orEmpty()
             },
@@ -118,7 +121,7 @@ class PasswordMgntScreen(password: PasswordView?, formType: FormType) : Screen {
             onClose = { navigator?.pop() }
         ) {
             EditorSection("Item") {
-                ValidatorField(validator, PasswordFormFieldName.NAME, "Name", Icons.Default.Label,
+                ValidatorField(validator, PasswordFormFieldName.NAME, "Name", Icons.AutoMirrored.Filled.Label,
                     placeholder = "e.g. Gmail", required = true, focusRequester = nameFocus)
                 ValidatorField(validator, PasswordFormFieldName.WEBSITE_URL, "Website", Icons.Default.Language,
                     placeholder = "example.com")
@@ -199,7 +202,7 @@ class PasswordMgntScreen(password: PasswordView?, formType: FormType) : Screen {
 
             EditorSection("Notes") {
                 ValidatorField(
-                    validator, PasswordFormFieldName.NOTES, "Notes", Icons.Default.Notes,
+                    validator, PasswordFormFieldName.NOTES, "Notes", Icons.AutoMirrored.Filled.Notes,
                     placeholder = "Recovery codes, account numbers, anything else", singleLine = false, minLines = 3
                 )
             }

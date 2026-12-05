@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- SecVault app icon ("glass lock"). Source for icon.png and icon.ico: run `gradlew generateIcons` after editing.
+       LaunchScreen.drawLogo draws the same geometry for the intro; keep the two in step. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#241F48"/>
+      <stop offset="1" stop-color="#0D0A20"/>
+    </linearGradient>
+    <radialGradient id="pink" gradientUnits="userSpaceOnUse" cx="330" cy="320" r="330">
+      <stop offset="0" stop-color="#F472B6"/>
+      <stop offset="0.55" stop-color="#EC4899" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#EC4899" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="violet" gradientUnits="userSpaceOnUse" cx="710" cy="700" r="380">
+      <stop offset="0" stop-color="#A78BFA"/>
+      <stop offset="0.5" stop-color="#8B5CF6" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#7C3AED" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cyan" gradientUnits="userSpaceOnUse" cx="780" cy="260" r="220">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" gradientUnits="userSpaceOnUse" x1="232" y1="232" x2="792" y2="792">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="232" y1="232" x2="792" y2="792">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.15"/>
+    </linearGradient>
+    <linearGradient id="lock" gradientUnits="userSpaceOnUse" x1="0" y1="490" x2="0" y2="690">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4DCFF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Dark tile with coloured light behind the glass -->
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#bg)"/>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#pink)"/>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#violet)"/>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#cyan)"/>
+  <rect x="33.5" y="33.5" width="957" height="957" rx="222.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="3"/>
+
+  <!-- Frosted glass pane -->
+  <rect x="232" y="232" width="560" height="560" rx="140" fill="url(#glass)"/>
+  <rect x="235" y="235" width="554" height="554" rx="137" fill="none" stroke="url(#rim)" stroke-width="6"/>
+
+  <!-- Padlock (with a soft shadow) -->
+  <rect x="380" y="506" width="264" height="200" rx="44" fill="#0D0A20" fill-opacity="0.28"/>
+  <path d="M432 500 V430 A80 80 0 0 1 592 430 V500" fill="none" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round"/>
+  <rect x="380" y="490" width="264" height="200" rx="44" fill="url(#lock)"/>
+  <circle cx="512" cy="580" r="26" fill="#1E1B3A"/>
+  <rect x="500" y="590" width="24" height="54" rx="12" fill="#1E1B3A"/>
+</svg>

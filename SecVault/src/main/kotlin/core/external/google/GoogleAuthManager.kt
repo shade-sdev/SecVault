@@ -1,6 +1,6 @@
 package core.external.google
 
-import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport
+import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.DriveScopes
 import com.google.auth.oauth2.GoogleCredentials
@@ -32,7 +32,7 @@ class GoogleAuthManager(
     companion object Constants {
 
         val JSON_FACTORY: GsonFactory = GsonFactory.getDefaultInstance()
-        val HTTP_TRANSPORT = GoogleNetHttpTransport.newTrustedTransport()
+        val HTTP_TRANSPORT = NetHttpTransport()
 
         /**
          * List of scopes required for Google authentication.
@@ -66,12 +66,8 @@ class GoogleAuthManager(
                     val credential = GoogleCredentials.fromStream(configFile.inputStream)
                         .createScoped(SCOPES)
 
-                    if (credential != null) {
-                        SecurityContext.setGoogleCredential(credential)
-                        AuthState.Authorized(credential)
-                    } else {
-                        AuthState.Failed("Authentication error: Failed to obtain credentials")
-                    }
+                    SecurityContext.setGoogleCredential(credential)
+                    AuthState.Authorized(credential)
                 }
             }
 

@@ -1,10 +1,11 @@
 package ui.components.secvault
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
@@ -30,7 +31,7 @@ object EntryIcons {
         EntryIcon.KEY -> Icons.Default.Key
         EntryIcon.WEB -> Icons.Default.Language
         EntryIcon.EMAIL -> Icons.Default.Email
-        EntryIcon.CHAT -> Icons.Default.Chat
+        EntryIcon.CHAT -> Icons.AutoMirrored.Filled.Chat
         EntryIcon.BANK -> Icons.Default.AccountBalance
         EntryIcon.MONEY -> Icons.Default.Payments
         EntryIcon.SHOP -> Icons.Default.ShoppingCart

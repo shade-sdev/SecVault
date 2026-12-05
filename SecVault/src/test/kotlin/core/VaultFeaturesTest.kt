@@ -5,11 +5,10 @@ import core.models.dto.CreditCardDto
 import core.models.dto.NoteDto
 import core.models.dto.PasswordDto
 import core.models.view.CreditCardView
-import core.security.MasterPasswordManager
 import core.security.PasswordGenerator
 import core.security.SecurityContext
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import repository.password.Password
 import testutil.TestVault
 import java.time.LocalDateTime

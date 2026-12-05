@@ -1,11 +1,15 @@
 package ui.components.secvault
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.LabelOff
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -45,8 +49,16 @@ fun MultiSelectPanel(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(SvSpace.lg)
         ) {
-            Icon(Icons.Default.Checklist, null, tint = SvColors.highlight, modifier = Modifier.size(48.dp))
-            Text("$count $noun selected", style = SvType.title.copy(color = SvColors.textPrimary))
+            Icon(Icons.Default.Checklist, null, tint = SvColors.highlight, modifier = Modifier.size(48.dp).svPopIn(0.5f).svBump(count, 1.15f))
+            // The count rolls as rows are added or removed.
+            androidx.compose.animation.AnimatedContent(
+                count,
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(tween(svDuration(200))) + androidx.compose.animation.slideInVertically(tween(svDuration(220))) { if (targetState > initialState) it / 2 else -it / 2 }) togetherWith
+                            androidx.compose.animation.fadeOut(tween(svDuration(120)))
+                },
+                label = "count"
+            ) { n -> Text("$n ${if (n == 1) menu.noun() else menu.noun() + "s"} selected", style = SvType.title.copy(color = SvColors.textPrimary)) }
             Text(
                 "Ctrl+click adds or removes one, Shift+click selects a range. Click an entry without a key to go back to one.",
                 style = SvType.bodySmall.copy(color = SvColors.textMuted), textAlign = TextAlign.Center
@@ -64,9 +76,9 @@ fun MultiSelectPanel(
                 Action("Add to favorites", Icons.Default.Star) { screenModel.bulkFavorite(true, onDone) }
                 Action("Remove from favorites", Icons.Default.StarOutline) { screenModel.bulkFavorite(false, onDone) }
                 if (logins) {
-                    Action("Move to group…", Icons.Default.DriveFileMove) { dialog = BulkDialog.Group }
+                    Action("Move to group…", Icons.AutoMirrored.Filled.DriveFileMove) { dialog = BulkDialog.Group }
                     Action("Add tags…", Icons.Default.Sell) { dialog = BulkDialog.AddTags }
-                    if (screenModel.checkedTags().isNotEmpty()) Action("Remove a tag…", Icons.Default.LabelOff) { dialog = BulkDialog.RemoveTag }
+                    if (screenModel.checkedTags().isNotEmpty()) Action("Remove a tag…", Icons.AutoMirrored.Filled.LabelOff) { dialog = BulkDialog.RemoveTag }
                 }
                 Action("Move to trash", Icons.Default.Delete, SvButtonStyle.Danger) { screenModel.bulkDelete(onDone) }
             }
@@ -79,7 +91,7 @@ fun MultiSelectPanel(
             val groups by screenModel.groups.collectAsState()
             TextChoiceDialog(
                 title = "Move $count $noun to a group",
-                icon = Icons.Default.DriveFileMove,
+                icon = Icons.AutoMirrored.Filled.DriveFileMove,
                 label = "Group",
                 helper = "Use / for sub-groups. Leave empty for the top level.",
                 suggestions = groups,
@@ -107,7 +119,7 @@ fun MultiSelectPanel(
 
         BulkDialog.RemoveTag -> SvDialog(
             title = "Remove a tag from $count $noun",
-            icon = Icons.Default.LabelOff,
+            icon = Icons.AutoMirrored.Filled.LabelOff,
             onDismiss = { dialog = null },
             actions = { SvButton("Cancel", onClick = { dialog = null }, style = SvButtonStyle.Ghost) }
         ) {

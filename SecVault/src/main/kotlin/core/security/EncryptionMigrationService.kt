@@ -1,19 +1,15 @@
 package core.security
 
-import org.jetbrains.exposed.sql.Database
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import repository.creditcard.CreditCard
 import repository.creditcard.CreditCardTable
 import repository.note.Note
 import repository.note.NotesTable
-import repository.password.Password
-import repository.password.PasswordHistory
-import repository.password.PasswordHistoryTable
-import repository.password.PasswordAttachment
-import repository.password.PasswordAttachmentsTable
-import repository.password.PasswordsTable
+import repository.password.*
 import repository.user.User
 import java.time.LocalDateTime
 import java.util.*

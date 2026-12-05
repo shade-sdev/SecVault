@@ -2,19 +2,15 @@ package repository.password.impl
 
 import core.models.Result
 import core.models.dto.PasswordDto
-import org.jetbrains.exposed.sql.*
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.Logger
 import repository.common.errors.DatabaseError
 import repository.creditcard.CreditCardTable
-import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
-import repository.password.Password
-import repository.password.PasswordHistory
-import repository.password.PasswordHistoryTable
-import repository.password.PasswordAttachment
-import repository.password.PasswordAttachmentsTable
-import repository.password.PasswordRepository
-import repository.password.PasswordsTable
+import repository.password.*
 import java.time.LocalDateTime
 import java.util.*
 

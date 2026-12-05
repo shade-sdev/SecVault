@@ -40,7 +40,7 @@ class AppState {
     }
 
     private fun notifyLock(unlocked: Boolean) {
-        lockListeners.forEach { runCatching { it(unlocked) } }
+        lockListeners.forEach { bestEffort { it(unlocked) } }
     }
 
     companion object {

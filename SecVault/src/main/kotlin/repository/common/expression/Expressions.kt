@@ -1,7 +1,7 @@
 package repository.common.expression
 
-import org.jetbrains.exposed.sql.Expression
-import org.jetbrains.exposed.sql.QueryBuilder
+import org.jetbrains.exposed.v1.core.Expression
+import org.jetbrains.exposed.v1.core.QueryBuilder
 import java.time.LocalDateTime
 
 object CurrentDateTime : Expression<LocalDateTime>() {

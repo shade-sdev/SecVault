@@ -4,7 +4,7 @@ import core.models.Result
 import core.security.EncryptionMigrationService
 import core.security.MasterPasswordManager
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import repository.creditcard.CreditCard
 import repository.password.Password
 import repository.user.User

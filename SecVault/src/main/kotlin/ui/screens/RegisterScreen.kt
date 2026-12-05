@@ -1,7 +1,9 @@
 package ui.screens
 
-import androidx.compose.desktop.ui.tooling.preview.Preview
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.koin.koinScreenModel
@@ -16,7 +18,6 @@ import kotlin.time.Duration
 
 class RegisterScreen : Screen {
 
-    @Preview
     @Composable
     override fun Content() {
 

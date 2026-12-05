@@ -5,13 +5,9 @@ import core.Config
 import core.DatabaseFactory
 import core.configs.DatabaseConfig
 import core.models.Result
-import core.security.AuthenticationManager
-import core.security.EncryptionMigrationService
-import core.security.SecurityContext
-import core.security.TwoFactorAuthenticationService
-import core.security.YubiKeyProvider
+import core.security.*
 import core.service.VaultMapper
-import org.jetbrains.exposed.sql.Database
+import org.jetbrains.exposed.v1.jdbc.Database
 import org.slf4j.LoggerFactory
 import repository.creditcard.impl.CreditCardRepositoryImpl
 import repository.note.impl.NoteRepositoryImpl

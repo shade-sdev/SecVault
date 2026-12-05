@@ -11,7 +11,7 @@ import core.security.PasswordHealth
 import core.service.CsvInterop
 import core.service.CustomFields
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import repository.password.Password
 import repository.password.PasswordRepository
 import repository.user.User

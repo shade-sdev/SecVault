@@ -7,38 +7,48 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cafe.adriel.voyager.navigator.Navigator
-import core.form.validation.FormValidator
+import core.bestEffort
 import core.form.FormFieldName
+import core.form.validation.FormValidator
 import core.models.UiState
 import repository.user.User
 import ui.components.design.SvButton
 import ui.components.design.SvTextField
 import ui.screens.LoginScreen
 import ui.screens.RegisterScreen
-import ui.theme.SvColors
-import ui.theme.SvSpace
-import ui.theme.SvType
-import ui.validators.*
+import ui.theme.*
+import ui.validators.LoginFormFieldName
+import ui.validators.RegisterFieldName
+import ui.validators.loginFormValidator
+import ui.validators.registerFormValidator
 import viewmodel.LoginScreenModel
 import viewmodel.RegisterScreenModel
 
 /**
  * Two-column layout for sign-in screens: brand panel on the left, form on the right.
  */
+/** The app icon from the classpath, decoded once. */
+private val appIcon by lazy {
+    val bytes = checkNotNull(object {}.javaClass.getResourceAsStream("/assets/icon.png")) { "assets/icon.png is missing" }.use { it.readBytes() }
+    BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap())
+}
+
 @Composable
 fun AuthLayout(content: @Composable ColumnScope.() -> Unit) {
     Row(Modifier.fillMaxSize().background(SvColors.background)) {
@@ -50,28 +60,29 @@ fun AuthLayout(content: @Composable ColumnScope.() -> Unit) {
                 .padding(SvSpace.xxxl),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.md)) {
-                Icon(painterResource("assets/icon.png"), null, tint = Color.Unspecified, modifier = Modifier.size(36.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SvSpace.md), modifier = Modifier.svEnter(0)) {
+                Icon(appIcon, null, tint = Color.Unspecified, modifier = Modifier.size(36.dp).svPopIn(0.6f))
                 Text("SecVault", style = SvType.brand.copy(color = SvColors.textPrimary, fontSize = 22.sp))
+                Text(core.AppVersion.label, style = SvType.caption.copy(color = SvColors.textMuted))
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(SvSpace.xl)) {
                 Text(
                     "Your passwords, cards and notes, encrypted on this PC.",
                     style = SvType.display.copy(color = SvColors.textPrimary, fontSize = 30.sp, lineHeight = 38.sp),
-                    modifier = Modifier.widthIn(max = 420.dp)
+                    modifier = Modifier.widthIn(max = 420.dp).svEnter(1, offset = 20.dp)
                 )
-                Feature(Icons.Default.Shield, "${core.platform.Platform.name} sign-in", "Unlock with the account you already use.")
-                Feature(Icons.Default.Lock, "End-to-end encrypted", "AES-256 with a key only your master password opens.")
-                Feature(Icons.Default.CloudDone, "Encrypted backups", "One password-protected file in your Google Drive.")
+                Feature(Icons.Default.Shield, "${core.platform.Platform.name} sign-in", "Unlock with the account you already use.", Modifier.svEnter(3))
+                Feature(Icons.Default.Lock, "End-to-end encrypted", "AES-256 with a key only your master password opens.", Modifier.svEnter(4))
+                Feature(Icons.Default.CloudDone, "Encrypted backups", "One password-protected file in your Google Drive.", Modifier.svEnter(5))
             }
 
-            Text("Nothing leaves this device unencrypted.", style = SvType.caption.copy(color = SvColors.textMuted))
+            Text("Nothing leaves this device unencrypted.", style = SvType.caption.copy(color = SvColors.textMuted), modifier = Modifier.svEnter(7))
         }
 
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             Column(
-                modifier = Modifier.width(380.dp),
+                modifier = Modifier.width(380.dp).svEnter(2, offset = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(SvSpace.lg),
                 content = content
             )
@@ -80,8 +91,8 @@ fun AuthLayout(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Feature(icon: ImageVector, title: String, text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.md)) {
+private fun Feature(icon: ImageVector, title: String, text: String, modifier: Modifier = Modifier) {
+    Row(horizontalArrangement = Arrangement.spacedBy(SvSpace.md), modifier = modifier) {
         Box(
             Modifier.size(36.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
                 .background(SvColors.elevated),
@@ -165,7 +176,7 @@ fun LoginScreenContent(
     }
 
     // The username is pre-filled, so start in the password field.
-    LaunchedEffect(Unit) { runCatching { passwordFocus.requestFocus() } }
+    LaunchedEffect(Unit) { bestEffort { passwordFocus.requestFocus() } }
 
     AuthLayout {
         AuthHeader("Welcome back", "Sign in with your ${core.platform.Platform.name} account, then unlock your vault.")

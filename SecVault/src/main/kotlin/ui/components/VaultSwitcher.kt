@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -20,7 +21,10 @@ import androidx.compose.ui.unit.dp
 import core.FileDialogs
 import core.VaultRegistry
 import ui.components.design.*
-import ui.theme.*
+import ui.theme.SvColors
+import ui.theme.SvShapes
+import ui.theme.SvSpace
+import ui.theme.SvType
 import java.io.File
 
 /**
@@ -109,7 +113,7 @@ fun VaultSwitcher(modifier: Modifier = Modifier) {
                         "SecVault restarts to open it, and you'll create the account there.",
                 style = SvType.body.copy(color = SvColors.textSecondary)
             )
-            SvTextField(name, { name = it }, "Vault name", leadingIcon = Icons.Default.Label)
+            SvTextField(name, { name = it }, "Vault name", leadingIcon = Icons.AutoMirrored.Filled.Label)
         }
     }
 

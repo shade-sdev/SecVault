@@ -17,6 +17,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import core.autotype.AutoTypeService
+import core.bestEffort
 import core.models.view.PasswordView
 import org.koin.java.KoinJavaComponent.getKoin
 import ui.components.design.*
@@ -60,7 +61,7 @@ fun AutoTypePicker() {
 private fun ChooseDialog(request: AutoTypeService.Request.Choose, onDismiss: () -> Unit, onChoose: (PasswordView) -> Unit) {
     var query by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { bestEffort { focus.requestFocus() } }
 
     val pool = if (query.isBlank() && request.matches.isNotEmpty()) request.matches else request.all
     val shown = pool.filter {

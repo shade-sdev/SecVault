@@ -9,7 +9,7 @@ import core.service.PassWraithImport.Row
 import core.service.SiteClassifier
 import kotlinx.coroutines.runBlocking
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import repository.password.Password
 import testutil.TestVault
 import java.io.ByteArrayOutputStream

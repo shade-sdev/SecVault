@@ -2,13 +2,7 @@ package ui.components.design
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.TooltipArea
-import androidx.compose.foundation.TooltipPlacement
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
@@ -60,6 +54,7 @@ fun SvButton(
 
     Row(
         modifier = modifier
+            .svPress(interaction, pressed = 0.96f)
             .height(38.dp)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(SvShapes.md)
@@ -110,6 +105,7 @@ fun SvIconButton(
     SvTooltip(label) {
         Box(
             modifier = modifier
+                .svPress(interaction, pressed = 0.86f)
                 .size(size.dp)
                 .clip(if (tile) SvShapes.sm else SvShapes.md)
                 .background(background)

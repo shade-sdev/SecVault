@@ -4,19 +4,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import core.AppState
 import core.DatabaseFactory
+import core.autotype.AutoTypeService
 import core.external.google.GoogleAuthManager
 import core.job.BackupJob
 import core.loadConfigs
 import core.security.AuthenticationManager
 import core.security.EncryptionMigrationService
 import core.security.TwoFactorAuthenticationService
+import core.service.CsvService
 import core.service.ExcelExportService
 import core.service.ExcelImportService
-import core.service.CsvService
 import core.service.VaultMapper
-import core.autotype.AutoTypeService
-import repository.note.NoteRepository
-import repository.note.impl.NoteRepositoryImpl
 import org.koin.core.module.dsl.createdAtStart
 import org.koin.core.module.dsl.withOptions
 import org.koin.core.parameter.parametersOf
@@ -29,6 +27,8 @@ import repository.creditcard.impl.CreditCardRepositoryImpl
 import repository.google.GoogleDriveConfig
 import repository.google.GoogleDriveConfigRepository
 import repository.google.impl.GoogleDriveConfigRepositoryImpl
+import repository.note.NoteRepository
+import repository.note.impl.NoteRepositoryImpl
 import repository.password.PasswordRepository
 import repository.password.impl.PasswordRepositoryImpl
 import repository.user.UserRepository
@@ -112,6 +112,12 @@ val repositoryModule = module {
             get { parametersOf(CreditCardRepository::class.java) })
     }
 
+    single<repository.user.UserProfileRepository> {
+        repository.user.impl.UserProfileRepositoryImpl(
+            get(),
+            get { parametersOf(repository.user.UserProfileRepository::class.java) })
+    }
+
     single<NoteRepository> {
         NoteRepositoryImpl(
             get(),
@@ -136,6 +142,8 @@ val viewModelModule = module {
     factory { RegisterScreenModel(get()) }
 
     factory { HealthScreenModel(get(), get()) }
+
+    factory { ProfileScreenModel(get()) }
 
     factory {
         SecVaultScreenModel(

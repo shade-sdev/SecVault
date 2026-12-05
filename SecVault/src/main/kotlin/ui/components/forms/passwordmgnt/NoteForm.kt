@@ -27,14 +27,15 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import com.dokar.sonner.ToastType
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
-import ui.components.design.rememberSvRichTextState
 import com.mohamedrejeb.richeditor.ui.BasicRichTextEditor
+import core.bestEffort
 import core.models.FormType
 import core.models.UiState
 import core.models.view.NoteView
 import kotlinx.coroutines.delay
 import ui.components.design.SvIconButton
 import ui.components.design.SvTextField
+import ui.components.design.rememberSvRichTextState
 import ui.components.forms.EditorScaffold
 import ui.components.forms.EditorSection
 import ui.theme.*
@@ -69,7 +70,7 @@ class NoteForm(note: NoteView?, formType: FormType) : Screen {
         LaunchedEffect(Unit) {
             _note?.let { state.setMarkdown(it.content) }
             initialBody = state.toMarkdown()
-            if (creating) runCatching { titleFocus.requestFocus() }
+            if (creating) bestEffort { titleFocus.requestFocus() }
         }
 
         val dirty = title != _note?.title.orEmpty() || (initialBody != null && state.toMarkdown() != initialBody)

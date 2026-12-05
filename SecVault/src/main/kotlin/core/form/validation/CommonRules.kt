@@ -100,7 +100,7 @@ fun instanceRule(field: String, type: Class<*>): ValidationRule {
     return ValidationRule(
         condition = {
             val value = when (type) {
-                Integer::class.java -> it.toIntOrNull()
+                Int::class.javaObjectType -> it.toIntOrNull()
                 Double::class.java -> it.toDoubleOrNull()
                 Long::class.java -> it.toLongOrNull()
                 Boolean::class.java -> it.toBoolean()

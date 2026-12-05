@@ -1,6 +1,7 @@
 package core.security
 
 import core.AppState
+import core.bestEffort
 import core.models.Result
 import core.platform.OsAuth
 import kotlinx.coroutines.delay
@@ -378,7 +379,7 @@ class AuthenticationManager(
     private fun removeLegacySessionFiles() {
         val folder = java.io.File(System.getProperty("user.home"), ".secvault")
         listOf("token", "jwt.key").forEach { name ->
-            runCatching { java.io.File(folder, name).takeIf { it.exists() }?.delete() }
+            bestEffort { java.io.File(folder, name).takeIf { it.exists() }?.delete() }
         }
     }
 

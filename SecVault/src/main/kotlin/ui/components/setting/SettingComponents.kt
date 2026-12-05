@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import core.AppPaths
-import core.AppState
 import core.external.google.GoogleAppState
 import core.models.UiState
 import core.security.SecurityContext
@@ -51,10 +50,10 @@ fun SettingScreenContent(screenModel: SettingScreenModel) {
                 modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(SvSpace.xl),
                 verticalArrangement = Arrangement.spacedBy(SvSpace.xl)
             ) {
-                SecuritySection(screenModel)
-                BackupSection(screenModel)
-                DataSection(screenModel)
-                AboutSection(screenModel)
+                Column(Modifier.fillMaxWidth().svEnter(0)) { SecuritySection(screenModel) }
+                Column(Modifier.fillMaxWidth().svEnter(1)) { BackupSection(screenModel) }
+                Column(Modifier.fillMaxWidth().svEnter(2)) { DataSection(screenModel) }
+                Column(Modifier.fillMaxWidth().svEnter(3)) { AboutSection(screenModel) }
             }
         }
     }
@@ -468,7 +467,8 @@ private fun KdbxDialog(mode: KdbxMode, screenModel: SettingScreenModel, onDismis
 @Composable
 private fun AboutSection(screenModel: SettingScreenModel) {
     val security by screenModel.security.collectAsState()
-    Section("About", "Where your data lives", Icons.Default.Info) {
+    Section("About", "Version and where your data lives", Icons.Default.Info) {
+        SettingRow("Version", "SecVault ${core.AppVersion.label}. Updates are installed by SecVaultUpdater when you start SecVault.") {}
         SettingRow("Vault", "Open file: ${core.VaultRegistry.current().path}. Each vault has its own account and master password.") {
             ui.components.VaultSwitcher()
         }
