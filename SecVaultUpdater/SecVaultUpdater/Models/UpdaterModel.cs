@@ -29,33 +29,24 @@ public static class UpdaterModel
                throw new InvalidOperationException();
     }
 
-    public static async Task DownloadAndUpdate(string      downloadUrl,
-                                               string      destinationFolder,
-                                               Action<int> progressCallback)
+    /// <summary>
+    /// Downloads the release zip into <paramref name="destinationFolder"/> and returns its path. Each run writes
+    /// its own file: a fixed name (update.zip) could still be open in an older updater, an antivirus scan or an
+    /// earlier run that hasn't exited, which made the download fail with "being used by another process".
+    /// </summary>
+    public static async Task<string> DownloadAndUpdate(string      downloadUrl,
+                                                       string      destinationFolder,
+                                                       Action<int> progressCallback)
     {
         if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
             throw new InvalidOperationException("Refusing to download an update over a non-HTTPS URL.");
         }
 
-        var zipFilePath = Path.Combine(destinationFolder, "update.zip");
+        Directory.CreateDirectory(destinationFolder);
+        DeleteStaleDownloads(destinationFolder);
 
-        if (File.Exists(zipFilePath))
-        {
-            try
-            {
-                File.Delete(zipFilePath);
-            }
-            catch (Exception ex)
-            {
-                throw new IOException($"Failed to delete existing update file: {ex.Message}", ex);
-            }
-        }
-
-        if (!Directory.Exists(destinationFolder))
-        {
-            Directory.CreateDirectory(destinationFolder);
-        }
+        var zipFilePath = Path.Combine(destinationFolder, $"update-{Guid.NewGuid():N}.zip");
 
         try
         {
@@ -84,11 +75,39 @@ public static class UpdaterModel
         }
         catch (HttpRequestException ex)
         {
+            DeleteQuietly(zipFilePath);
             throw new Exception($"Failed to download update: {ex.Message}", ex);
         }
         catch (IOException ex)
         {
+            DeleteQuietly(zipFilePath);
             throw new Exception($"Failed to write update file: {ex.Message}", ex);
+        }
+
+        return zipFilePath;
+    }
+
+    /// <summary>
+    /// Removes zips left by earlier runs (including update.zip from updaters before 0.7.5). One still in use is
+    /// skipped; it is removed on a later run.
+    /// </summary>
+    private static void DeleteStaleDownloads(string folder)
+    {
+        foreach (var file in Directory.EnumerateFiles(folder, "update*.zip"))
+        {
+            DeleteQuietly(file);
+        }
+    }
+
+    public static void DeleteQuietly(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to delete {path}: {ex.Message}");
         }
     }
 

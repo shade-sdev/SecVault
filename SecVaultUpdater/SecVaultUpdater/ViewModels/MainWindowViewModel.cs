@@ -104,39 +104,20 @@ public class MainWindowViewModel : ViewModelBase
         IsInstalling = true;
         try
         {
-            var tempFolder    = Path.Combine(Path.GetTempPath(), "SecVaultUpdater");
-            var updateZipPath = Path.Combine(tempFolder, "update.zip");
-            var installDir    = AppContext.BaseDirectory;
+            var tempFolder = Path.Combine(Path.GetTempPath(), "SecVaultUpdater");
+            var installDir = AppContext.BaseDirectory;
 
             ProgressValue = 0;
-            await UpdaterModel.DownloadAndUpdate(updateInfo.DownloadUrl, tempFolder,
+            var updateZipPath = await UpdaterModel.DownloadAndUpdate(updateInfo.DownloadUrl, tempFolder,
                 progress => Dispatcher.UIThread.Post(() => ProgressValue = progress));
-
-            UpdateState = UpdateState.Verifying;
-            await Task.Run(() => UpdaterModel.VerifyChecksum(updateZipPath, updateInfo.Sha256));
-
-            // SecVault's Java runtime keeps its files open, so wait for it to close instead of failing halfway
-            // through overwriting them.
-            if (UpdaterModel.IsAppRunning(installDir))
-            {
-                UpdateState = UpdateState.WaitingForApp;
-                while (UpdaterModel.IsAppRunning(installDir))
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(1));
-                }
-            }
-
-            UpdateState = UpdateState.Installing;
-            await Task.Run(() => UpdaterModel.ExtractAndInstallWithRetry(updateZipPath, installDir));
-            UpdateState = UpdateState.InstallationComplete;
 
             try
             {
-                File.Delete(updateZipPath);
+                await Install(updateInfo, updateZipPath, installDir);
             }
-            catch (Exception ex)
+            finally
             {
-                Console.WriteLine($"Failed to delete update.zip: {ex.Message}");
+                UpdaterModel.DeleteQuietly(updateZipPath);
             }
 
             LaunchMainApp();
@@ -145,6 +126,27 @@ public class MainWindowViewModel : ViewModelBase
         {
             IsInstalling = false;
         }
+    }
+
+    private async Task Install(VersionInfo updateInfo, string updateZipPath, string installDir)
+    {
+        UpdateState = UpdateState.Verifying;
+        await Task.Run(() => UpdaterModel.VerifyChecksum(updateZipPath, updateInfo.Sha256));
+
+        // SecVault's Java runtime keeps its files open, so wait for it to close instead of failing halfway
+        // through overwriting them.
+        if (UpdaterModel.IsAppRunning(installDir))
+        {
+            UpdateState = UpdateState.WaitingForApp;
+            while (UpdaterModel.IsAppRunning(installDir))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1));
+            }
+        }
+
+        UpdateState = UpdateState.Installing;
+        await Task.Run(() => UpdaterModel.ExtractAndInstallWithRetry(updateZipPath, installDir));
+        UpdateState = UpdateState.InstallationComplete;
     }
 
     /// <summary>"0.0.0" means app.json is missing, so the installed version isn't known.</summary>
