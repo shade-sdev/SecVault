@@ -8,6 +8,9 @@ public enum UpdateState
     UpdateFound,
     UpToDate,
     Downloading,
+    Verifying,
+    WaitingForApp,
+    Installing,
     InstallationComplete,
     InstallationFailed
 }
@@ -20,6 +23,9 @@ public static class UpdateStateExtensions
                                                                        UpdateState.UpdateFound      => "Update found! Downloading...",
                                                                        UpdateState.UpToDate        => "You are up-to-date!",
                                                                        UpdateState.Downloading     => "Downloading update...",
+                                                                       UpdateState.Verifying       => "Checking the download...",
+                                                                       UpdateState.WaitingForApp   => "Close SecVault to finish the update...",
+                                                                       UpdateState.Installing      => "Installing update...",
                                                                        UpdateState.InstallationComplete => "Installation complete! Launching app...",
                                                                        UpdateState.InstallationFailed => "Installation failed.",
                                                                        _                           => string.Empty

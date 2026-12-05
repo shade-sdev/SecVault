@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reactive;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using MsBox.Avalonia;
 using ReactiveUI;
 using SecVaultUpdater.Models;
@@ -52,7 +53,11 @@ public class MainWindowViewModel : ViewModelBase
     {
         CheckForUpdatesCommand = ReactiveCommand.CreateFromTask(CheckForUpdates);
         LaunchMainAppCommand   = ReactiveCommand.Create(LaunchMainApp);
-        Task.Run(CheckForUpdates);
+
+        // Run through the command on the UI thread: the button is disabled while it runs, bindings are updated on
+        // the UI thread, and the error dialog can open (it can't be shown from a background thread, which used to
+        // leave the window stuck on "Downloading..." whenever installing failed).
+        Dispatcher.UIThread.Post(() => CheckForUpdatesCommand.Execute().Subscribe(_ => { }, _ => { }));
     }
 
     private async Task CheckForUpdates()
@@ -77,56 +82,64 @@ public class MainWindowViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            await ShowErrorMessage(ex.Message);
-            Console.WriteLine(ex.Message, ex.StackTrace);
-            StatusText = $"Error: {ex.Message}";
+            await Fail(ex);
         }
     }
 
     private async Task DownloadUpdate(VersionInfo updateInfo)
     {
+        IsInstalling = true;
         try
         {
-            IsInstalling = true;
-            var tempFolder = Path.Combine(Path.GetTempPath(), "SecVaultUpdater");
-            
-            if (!Directory.Exists(tempFolder))
-            {
-                Directory.CreateDirectory(tempFolder);
-            }
-            
+            var tempFolder    = Path.Combine(Path.GetTempPath(), "SecVaultUpdater");
             var updateZipPath = Path.Combine(tempFolder, "update.zip");
-            await UpdaterModel.DownloadAndUpdate(updateInfo.DownloadUrl, tempFolder, progress => ProgressValue = progress);
-            UpdaterModel.VerifyChecksum(updateZipPath, updateInfo.Sha256);
-            
-            UpdaterModel.ExtractAndInstall(updateZipPath, AppContext.BaseDirectory);
+            var installDir    = AppContext.BaseDirectory;
+
+            ProgressValue = 0;
+            await UpdaterModel.DownloadAndUpdate(updateInfo.DownloadUrl, tempFolder,
+                progress => Dispatcher.UIThread.Post(() => ProgressValue = progress));
+
+            UpdateState = UpdateState.Verifying;
+            await Task.Run(() => UpdaterModel.VerifyChecksum(updateZipPath, updateInfo.Sha256));
+
+            // SecVault's Java runtime keeps its files open, so wait for it to close instead of failing halfway
+            // through overwriting them.
+            if (UpdaterModel.IsAppRunning(installDir))
+            {
+                UpdateState = UpdateState.WaitingForApp;
+                while (UpdaterModel.IsAppRunning(installDir))
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1));
+                }
+            }
+
+            UpdateState = UpdateState.Installing;
+            await Task.Run(() => UpdaterModel.ExtractAndInstallWithRetry(updateZipPath, installDir));
             UpdateState = UpdateState.InstallationComplete;
 
-            if (File.Exists(updateZipPath))
+            try
             {
-                try
-                {
-                    File.Delete(updateZipPath);
-                }
-                catch (Exception ex)
-                {
-                    await ShowErrorMessage(ex.Message);
-                    Console.WriteLine($"Failed to delete update.zip: {ex.Message}");
-                }
+                File.Delete(updateZipPath);
             }
-            
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Failed to delete update.zip: {ex.Message}");
+            }
+
             LaunchMainApp();
-        }
-        catch (Exception ex)
-        {
-            await ShowErrorMessage(ex.Message);
-            Console.WriteLine(ex.Message, ex.StackTrace);
-            UpdateState = UpdateState.InstallationComplete;
         }
         finally
         {
             IsInstalling = false;
         }
+    }
+
+    private async Task Fail(Exception ex)
+    {
+        Console.WriteLine(ex.ToString());
+        UpdateState = UpdateState.InstallationFailed;
+        StatusText  = $"Update failed: {ex.Message}";
+        await ShowErrorMessage(ex.Message);
     }
 
     private static void LaunchMainApp()
@@ -141,8 +154,16 @@ public class MainWindowViewModel : ViewModelBase
     
     private static async Task ShowErrorMessage(string message)
     {
-        var messageBox = MessageBoxManager.GetMessageBoxStandard(title: "Error", text: message);
-        await messageBox.ShowAsync();
+        try
+        {
+            var messageBox = MessageBoxManager.GetMessageBoxStandard(title: "SecVault update failed", text: message);
+            await messageBox.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            // The status line already shows the error; never let the dialog itself take the updater down.
+            Console.WriteLine($"Failed to show error dialog: {ex.Message}");
+        }
     }
     
 }

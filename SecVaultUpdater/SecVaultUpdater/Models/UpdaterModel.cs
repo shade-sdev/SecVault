@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
@@ -173,6 +174,57 @@ public static class UpdaterModel
             if (currentExe != null && oldExe != null && !File.Exists(currentExe) && File.Exists(oldExe))
             {
                 File.Move(oldExe, currentExe);
+            }
+        }
+    }
+
+    /// <summary>
+    /// True while a SecVault started from <paramref name="installDir"/> is running. Its Java runtime keeps the
+    /// files under app\ and runtime\ open, so the update can't be extracted until it closes.
+    /// </summary>
+    public static bool IsAppRunning(string installDir)
+    {
+        var appExe = Path.GetFullPath(Path.Combine(installDir, "SecVault.exe"));
+        foreach (var process in Process.GetProcessesByName("SecVault"))
+        {
+            using (process)
+            {
+                try
+                {
+                    var path = process.MainModule?.FileName;
+                    if (path == null || string.Equals(Path.GetFullPath(path), appExe, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                catch (Exception)
+                {
+                    // Can't read the path (another user's process): assume it's ours rather than fail mid-extract.
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Runs <see cref="ExtractAndInstall"/>, retrying a few times when a file is briefly locked (antivirus scans
+    /// new files, and SecVault's runtime can take a moment to release its files after it exits).
+    /// </summary>
+    public static async Task ExtractAndInstallWithRetry(string zipFilePath, string installDir, int attempts = 5)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                ExtractAndInstall(zipFilePath, installDir);
+                return;
+            }
+            catch (IOException) when (attempt < attempts)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+            catch (UnauthorizedAccessException) when (attempt < attempts)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2));
             }
         }
     }
