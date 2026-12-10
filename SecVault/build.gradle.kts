@@ -240,6 +240,8 @@ tasks.register("releaseAppImage") {
     // app/resources instead (see the "Zip release" CI step), because a running updater can't replace itself.
     val bundledUpdater = outputDir.map { it.file("app/resources/SecVaultUpdater.exe") }
     val rootUpdater = outputDir.map { it.file("SecVaultUpdater.exe") }
+    val stagedUpdater = updaterResources.map { it.file("windows/SecVaultUpdater.exe") }
+    dependsOn(stageUpdater)
 
     doLast {
         jsonFile.get().asFile.parentFile.mkdirs()
@@ -260,12 +262,12 @@ tasks.register("releaseAppImage") {
             println("Warning: application-prod.yaml not found at ${resourceFile.absolutePath}")
         }
 
-        val bundled = bundledUpdater.get().asFile
+        // Copy from the staged updater, not Compose's copy in app/resources: when Compose considers the image up
+        // to date it skips that copy, which left an older updater in the image.
+        val staged = stagedUpdater.get().asFile
         val root = rootUpdater.get().asFile
-        if (bundled.isFile) {
-            bundled.copyTo(root, overwrite = true)
-            bundled.delete()
-        }
+        if (staged.isFile) staged.copyTo(root, overwrite = true)
+        bundledUpdater.get().asFile.delete()
         if (!root.isFile) {
             throw GradleException("The app image has no updater. Run `dotnet publish -c Release` in SecVaultUpdater/SecVaultUpdater, then build again.")
         }

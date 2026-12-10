@@ -35,7 +35,7 @@ import ui.components.design.SvButtonStyle
 import ui.theme.*
 
 /** How long the intro plays before the app appears (the database opens meanwhile). */
-const val INTRO_MS = 2600L
+const val INTRO_MS = 1600L
 
 /**
  * The intro: the app icon builds itself (tile, coloured light, glass pane, lock body, then the shackle traced

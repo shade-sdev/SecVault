@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Reactive;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -75,7 +76,18 @@ public class MainWindowViewModel : ViewModelBase
         try
         {
             UpdateState = UpdateState.CheckingUpdates;
-            var updateInfo = await UpdaterModel.GetUpdateInfo(UpdaterModel.UpdateJsonUrl);
+            VersionInfo updateInfo;
+            try
+            {
+                updateInfo = await UpdaterModel.GetUpdateInfo(UpdaterModel.UpdateJsonUrl);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                // Offline, or GitHub didn't answer in time: open SecVault anyway and check again next time.
+                WriteLog(ex);
+                LaunchMainApp();
+                return;
+            }
 
             if (Version.Parse(updateInfo.Version) > Version.Parse(_currentVersion))
             {

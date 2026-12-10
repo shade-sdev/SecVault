@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 
@@ -22,9 +23,16 @@ public static class UpdaterModel
 
     private static readonly HttpClient Client = new();
 
+    /// <summary>
+    /// How long the update check may take. The updater runs every time SecVault is opened from its shortcut, so a
+    /// slow or captive network must not hold SecVault up (HttpClient's own limit is 100 seconds).
+    /// </summary>
+    public static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
+
     public static async Task<VersionInfo> GetUpdateInfo(string url)
     {
-        var json   = await Client.GetStringAsync(url);
+        using var timeout = new CancellationTokenSource(CheckTimeout);
+        var json   = await Client.GetStringAsync(url, timeout.Token);
         return JsonConvert.DeserializeObject<VersionInfo>(json) ??
                throw new InvalidOperationException();
     }

@@ -185,6 +185,7 @@ private class Services(val appState: AppState, val autoType: AutoTypeService)
 
 /** Koin, the database (with migrations), the Auto-Type hotkey and the SSH agent hooks. Runs off the UI thread. */
 private fun startServices(): Services {
+    val started = System.nanoTime()
     val koin = startKoin {
         modules(appModule, repositoryModule, viewModelModule)
     }.koin
@@ -200,5 +201,10 @@ private fun startServices(): Services {
         }, "ssh-agent").apply { isDaemon = true }.start()
     }
     Runtime.getRuntime().addShutdownHook(Thread { sshAgent.removeKeysOnLock() })
+    LoggerFactory.getLogger("Startup").info(
+        "Services ready in {} ms ({} ms after the JVM started).",
+        (System.nanoTime() - started) / 1_000_000,
+        System.currentTimeMillis() - ManagementFactory.getRuntimeMXBean().startTime
+    )
     return Services(appState, autoType)
 }
