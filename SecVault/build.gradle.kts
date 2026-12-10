@@ -169,7 +169,16 @@ compose.desktop {
         jvmArgs += listOf("-Dapp.profile=prod")
 
         nativeDistributions {
-            includeAllModules = true
+            // Only the Java modules SecVault uses, not the whole JDK: a much smaller runtime, so a smaller install
+            // and a faster download on every update. From `gradlew suggestRuntimeModules`, plus modules only loaded
+            // at run time, which that scan can't see: jdk.crypto.ec (TLS to GitHub and Google), jdk.httpserver
+            // (Google sign-in's local callback), jdk.charsets (CSV/Excel in other encodings), jdk.zipfs and
+            // jdk.accessibility (screen readers). If a feature fails with NoClassDefFoundError, add its module here.
+            modules(
+                "java.instrument", "java.management", "java.naming", "java.net.http", "java.prefs",
+                "java.security.jgss", "java.sql", "java.xml.crypto", "jdk.unsupported",
+                "jdk.crypto.ec", "jdk.httpserver", "jdk.charsets", "jdk.zipfs", "jdk.accessibility",
+            )
             // Windows: AppImage is the update zip (a folder zipped by CI) and Exe the installer for new installs.
             // Dmg is built on macOS and Deb on Linux.
             targetFormats(TargetFormat.AppImage, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb)
