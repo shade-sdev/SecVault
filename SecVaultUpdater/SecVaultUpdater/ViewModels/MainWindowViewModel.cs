@@ -155,9 +155,30 @@ public class MainWindowViewModel : ViewModelBase
     private async Task Fail(Exception ex)
     {
         Console.WriteLine(ex.ToString());
+        var log = WriteLog(ex);
+        // Some exceptions have no message (a missing file reports only its name), so never show a blank error.
+        var message = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+        if (log != null) message += $"\n\nDetails: {log}";
         UpdateState = UpdateState.InstallationFailed;
-        StatusText  = $"Update failed: {ex.Message}";
-        await ShowErrorMessage(ex.Message);
+        StatusText  = $"Update failed: {message}";
+        await ShowErrorMessage(message);
+    }
+
+    /// <summary>Appends the full error to %TEMP%\SecVaultUpdater\updater.log (the updater has no console).</summary>
+    private static string? WriteLog(Exception ex)
+    {
+        try
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "SecVaultUpdater");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, "updater.log");
+            File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}{Environment.NewLine}{Environment.NewLine}");
+            return path;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private static void LaunchMainApp()

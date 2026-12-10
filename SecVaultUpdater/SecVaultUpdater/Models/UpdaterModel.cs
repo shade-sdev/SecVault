@@ -170,30 +170,53 @@ public static class UpdaterModel
         }
     }
 
+    /// <summary>
+    /// Extracts the release over <paramref name="installDir"/>.
+    ///
+    /// The running updater is never renamed or replaced. It is published as a single file, and .NET loads parts of
+    /// itself (System.IO.Compression among them) out of that .exe on first use: renaming it first made every
+    /// install fail with a FileNotFoundException that had no message. Releases carry the updater in
+    /// app/resources, and SecVault copies it into place on its next start, so a root SecVaultUpdater.exe in the
+    /// zip (older releases) is simply skipped.
+    /// </summary>
     public static void ExtractAndInstall(string zipFilePath, string installDir)
     {
-        // Windows locks a running executable, so overwriting SecVaultUpdater.exe from the zip would fail.
-        // A running executable can still be renamed, so move it aside first.
-        var currentExe = Environment.ProcessPath;
-        var oldExe     = currentExe != null ? currentExe + ".old" : null;
+        var root       = Path.GetFullPath(installDir);
+        var rootPrefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+        var currentExe = Environment.ProcessPath is { } p ? Path.GetFullPath(p) : null;
 
-        if (currentExe != null && File.Exists(currentExe))
+        using var archive = ZipFile.OpenRead(zipFilePath);
+        foreach (var entry in archive.Entries)
         {
-            if (File.Exists(oldExe)) File.Delete(oldExe!);
-            File.Move(currentExe, oldExe!);
-        }
-
-        try
-        {
-            ZipFile.ExtractToDirectory(zipFilePath, installDir, true);
-        }
-        finally
-        {
-            // Restore the original executable if the update did not ship a new one (or extraction failed).
-            if (currentExe != null && oldExe != null && !File.Exists(currentExe) && File.Exists(oldExe))
+            var target = Path.GetFullPath(Path.Combine(root, entry.FullName));
+            if (!target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
             {
-                File.Move(oldExe, currentExe);
+                throw new InvalidOperationException($"The update contains a path outside the install folder: {entry.FullName}");
             }
+
+            // A directory entry ("app/resources/").
+            if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
+            {
+                Directory.CreateDirectory(target);
+                continue;
+            }
+
+            if (currentExe != null && string.Equals(target, currentExe, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            // jpackage and installers can leave files read-only, and Windows won't overwrite a read-only file.
+            if (File.Exists(target))
+            {
+                var attributes = File.GetAttributes(target);
+                if (attributes.HasFlag(FileAttributes.ReadOnly))
+                {
+                    File.SetAttributes(target, attributes & ~FileAttributes.ReadOnly);
+                }
+            }
+            entry.ExtractToFile(target, overwrite: true);
         }
     }
 
