@@ -33,6 +33,21 @@ object OsAuth {
         data class Failure(val message: String) : AuthResult()
     }
 
+    /**
+     * The sign-in name of the account SecVault runs as, in the form [authenticate] accepts: `user` for a local
+     * account (Windows' own account name, which can differ from the profile folder name) or `DOMAIN\user` on a
+     * domain. Shown pre-filled so people don't have to know it.
+     */
+    fun currentAccountName(): String {
+        if (Platform.isWindows) WindowsAuth.currentAccountName()?.let { return it }
+        return System.getProperty("user.name").orEmpty()
+    }
+
+    /**
+     * Checks the password of [username]. An empty [password] is accepted when that account really has no
+     * password (only for the account SecVault runs as): the check follows whatever the account has today, so
+     * once a password is set it is asked for again.
+     */
     fun authenticate(username: String, password: String): AuthResult {
         if (Platform.isWindows) {
             return when (val result = WindowsAuth.authenticate(username, password)) {
@@ -61,7 +76,10 @@ object OsAuth {
             pam.authenticate(username, password)
             AuthResult.Success
         } catch (e: PAMException) {
-            AuthResult.Failure("Invalid username or password. Use your ${Platform.name} account password.")
+            AuthResult.Failure(
+                if (password.isEmpty()) "Your ${Platform.name} account has a password. Enter it to continue."
+                else "Invalid username or password. Use your ${Platform.name} account password."
+            )
         } finally {
             pam.dispose()
         }

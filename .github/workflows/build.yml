@@ -75,9 +75,15 @@ jobs:
         working-directory: SecVaultUpdater/SecVaultUpdater
         run: dotnet publish -c Release
 
-      - name: Build app image
+      # The app image becomes SecVault.zip (installed copies update from it) and packageExe wraps the same image
+      # in the installer for new installs (Compose/jpackage, per-user, no admin rights).
+      - name: Build app image and installer
         working-directory: SecVault
-        run: ./gradlew.bat releaseAppImage --warning-mode all
+        shell: pwsh
+        run: |
+          ./gradlew.bat releaseAppImage packageExe --warning-mode all
+          if ($LASTEXITCODE -ne 0) { throw 'Gradle failed.' }
+          Copy-Item build/compose/binaries/main/exe/SecVault-*.exe ../SecVault-Setup.exe
 
       - name: Sign executables
         if: env.HAS_SIGNING_CERT == 'true'
@@ -90,7 +96,8 @@ jobs:
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX_BASE64))
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object FullName | Select-Object -Last 1
           $app = 'SecVault/build/compose/binaries/main/app/SecVault'
-          foreach ($exe in "$app/SecVault.exe", "$app/SecVaultUpdater.new.exe") {
+          # The installer is built before this step, so the copies inside it stay unsigned; the installer itself is signed.
+          foreach ($exe in "$app/SecVault.exe", "$app/app/resources/SecVaultUpdater.exe", "SecVault-Setup.exe") {
             if (Test-Path $exe) {
               & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe
               if ($LASTEXITCODE -ne 0) { throw "signtool failed for $exe" }
@@ -111,6 +118,10 @@ jobs:
           Set-Content -Path SecVault.zip.sha256 -Value $hash -NoNewline
           "sha256=$hash" >> $env:GITHUB_OUTPUT
           "SecVault.zip SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+          $setupHash = (Get-FileHash SecVault-Setup.exe -Algorithm SHA256).Hash
+          Set-Content -Path SecVault-Setup.exe.sha256 -Value $setupHash -NoNewline
+          "setup_sha256=$setupHash" >> $env:GITHUB_OUTPUT
+          "SecVault-Setup.exe SHA-256: $setupHash" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -119,6 +130,8 @@ jobs:
           path: |
             SecVault.zip
             SecVault.zip.sha256
+            SecVault-Setup.exe
+            SecVault-Setup.exe.sha256
 
       # Fail before publishing anything if update.json can't be signed, so a release is never left half done.
       - name: Check release signing key
@@ -159,7 +172,7 @@ jobs:
         if: steps.version.outputs.release == 'true'
         uses: ncipollo/release-action@v1
         with:
-          artifacts: SecVault.zip,SecVault.zip.sha256,dist/update.json
+          artifacts: SecVault.zip,SecVault.zip.sha256,SecVault-Setup.exe,SecVault-Setup.exe.sha256,dist/update.json
           token: ${{ secrets.GITHUB_TOKEN }}
           tag: ${{ steps.version.outputs.version }}
           commit: ${{ github.sha }}
@@ -167,6 +180,10 @@ jobs:
           makeLatest: true
           generateReleaseNotes: true
           body: |
+            **New install (Windows):** run `SecVault-Setup.exe`. It installs for your user only (no admin rights) in `%LOCALAPPDATA%\SecVault`.
+            **Already installed:** nothing to do. SecVault offers the update on its sign-in screen.
+
+            SecVault-Setup.exe SHA-256: `${{ steps.hash.outputs.setup_sha256 }}`
             SecVault.zip SHA-256: `${{ steps.hash.outputs.sha256 }}`
 
       - name: Summary

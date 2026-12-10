@@ -1,17 +1,20 @@
 package ui.validators
 
+import androidx.compose.runtime.mutableStateOf
 import core.form.FormField
 import core.form.FormFieldName
 import core.form.validation.*
 
 
-fun registerFormValidator(): FormValidator {
+/** @param username Pre-filled username: the operating system account SecVault runs as. */
+fun registerFormValidator(username: String = System.getProperty("user.name").orEmpty()): FormValidator {
     return FormValidator()
             .addField(
                 RegisterFieldName.USERNAME, FormField(
                     validator = Validator()
                             .addRule(notNullRule(RegisterFieldName.USERNAME.fieldName))
-                            .addRule(lengthRule(RegisterFieldName.USERNAME.fieldName, 1))
+                            .addRule(lengthRule(RegisterFieldName.USERNAME.fieldName, 1)),
+                    value = mutableStateOf(username)
                 )
             )
             .addField(
@@ -23,11 +26,9 @@ fun registerFormValidator(): FormValidator {
                 )
             )
             .addField(
-                RegisterFieldName.PASSWORD, FormField(
-                    validator = Validator()
-                            // This is the existing Windows password: Windows decides whether it is valid.
-                            .addRule(notNullRule(RegisterFieldName.PASSWORD.fieldName))
-                )
+                // The existing operating system password: the OS decides whether it is valid. Optional, because an
+                // account without a password signs in with it left empty.
+                RegisterFieldName.PASSWORD, FormField(validator = Validator())
             )
 }
 

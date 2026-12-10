@@ -26,7 +26,9 @@ Database migrations live in `SecVault/src/main/resources/db/migration` and run w
 
 - **Sign-in** uses your operating system account. On Windows (`LogonUser`): `user`, `DOMAIN\user` or
   `user@domain`, with the account password (Windows Hello PINs can't be verified this way). On macOS and Linux
-  (PAM): the account you're signed in with. Nothing is remembered between launches.
+  (PAM): the account you're signed in with. Nothing is remembered between launches. The username is filled in (the
+  vault's account, or the account you're signed in with). An account with no OS password signs in with the password
+  left empty; only the signed-in account can, and once a password is set it's asked for again.
 - **Vault encryption**: every stored field of passwords, credit cards and notes is encrypted with AES-256-GCM
   (names, usernames, emails, websites, categories, card numbers, CVCs, PINs, expiry dates, card notes, note titles and
   bodies, plus login notes, expiry dates, custom fields and history). The key is derived from your master password
@@ -108,6 +110,7 @@ Requirements: JDK 17+, and the .NET 9 SDK for the updater.
 cd SecVault
 ./gradlew run                 # run in development (uses application-dev.yaml)
 ./gradlew releaseAppImage     # Windows: packaged app in build/compose/binaries/main/app/SecVault
+./gradlew packageExe          # Windows: installer in build/compose/binaries/main/exe
 ./gradlew packageDmg          # macOS: DMG in build/compose/binaries/main/dmg
 ./gradlew packageDeb          # Linux: DEB in build/compose/binaries/main/deb
 ```
@@ -138,8 +141,11 @@ Tests use throwaway SQLite databases and a separate home folder (`build/test-hom
 ## Releasing
 
 Bump `applicationVersion` in `SecVault/gradle.properties` and push to `master`. That's all. When CI sees a version
-with no release yet, it runs the tests, builds `SecVault.zip`, signs `update.json`, then creates the tag and a GitHub
-release with both files. The updater reads `update.json` from the latest release, so installed copies start updating
+with no release yet, it runs the tests, builds `SecVault.zip` and the installer `SecVault-Setup.exe`, signs
+`update.json`, then creates the tag and a GitHub release with those files. New users run `SecVault-Setup.exe`
+(Compose's jpackage installer): a per-user install in `%LOCALAPPDATA%\SecVault`, no admin rights, so the vault
+database next to `SecVault.exe` and the updater can write there. Installed copies update from `SecVault.zip`: the
+sign-in screen offers a newer release and starts `SecVaultUpdater.exe`, which verifies and installs it. The updater reads `update.json` from the latest release, so installed copies start updating
 as soon as the release is published. CI never pushes to `master`. Pushes that don't change the version only build
 and test.
 
@@ -160,8 +166,12 @@ lets through:
 
 Only deploy keys with write access can bypass, so keep this the only one.
 
-If the `WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD` secrets are set, the executables are also
-Authenticode-signed.
+**Code signing (optional).** Updates don't depend on it: the updater checks the ECDSA signature on `update.json` and
+the zip's SHA-256. Authenticode only changes what Windows shows on download and first run: unsigned, SmartScreen says
+"Windows protected your PC" (More info → Run anyway) and some antivirus tools are more suspicious. To sign, get a
+code-signing certificate (an OV/EV certificate from a CA, or Azure Trusted Signing) and set the
+`WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD` secrets; CI then signs `SecVault.exe`, the updater and
+`SecVault-Setup.exe`. A self-signed certificate doesn't help on other people's PCs.
 
 **One-time setup:** CI signs `update.json` with the key in the `UPDATE_SIGNING_KEY` repository secret:
 
@@ -176,8 +186,10 @@ publishing anything. `scripts/sign-update.ps1` is still there for re-signing `up
 Versions before 0.6.0 opened `secvault.db` from the working directory. On first start, 0.6.0 copies it next to
 `SecVault.exe` if there's no database there yet, and leaves the original as a backup.
 
-The release ships the updater as `SecVaultUpdater.new.exe` (an installed updater can't overwrite its own running
-`.exe`); SecVault moves it over `SecVaultUpdater.exe` the next time it starts.
+The packaged app carries the updater in `app/resources/SecVaultUpdater.exe` (an installed updater can't overwrite its
+own running `.exe`, and the installer needs it too). On start, SecVault copies it next to `SecVault.exe` when that
+copy is missing or different, and writes `app.json`, which the updater reads the installed version from. Releases up
+to 0.7.5 shipped it as `SecVaultUpdater.new.exe`, which is still moved into place if present.
 
 ## Credits
 

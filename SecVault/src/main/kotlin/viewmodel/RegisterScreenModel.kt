@@ -21,6 +21,9 @@ class RegisterScreenModel(
     private val _registerState = MutableStateFlow<UiState<UserSummary>>(UiState.Idle)
     val registerState: StateFlow<UiState<UserSummary>> = _registerState.asStateFlow()
 
+    /** Pre-filled in the username field: the operating system account SecVault runs as. */
+    val suggestedUsername: String = authenticationManager.currentAccountName()
+
     fun register(username: String, email: String, password: String) {
         screenModelScope.launch(dispatcher) {
             _registerState.value = UiState.Loading

@@ -7,21 +7,19 @@ import core.form.validation.FormValidator
 import core.form.validation.Validator
 import core.form.validation.notNullRule
 
-fun loginFormValidator(): FormValidator {
+/** @param username Pre-filled username (people often don't know their account name). */
+fun loginFormValidator(username: String = System.getProperty("user.name").orEmpty()): FormValidator {
     return FormValidator()
             .addField(
                 LoginFormFieldName.USERNAME, FormField(
                     validator = Validator()
                             .addRule(notNullRule(LoginFormFieldName.USERNAME.fieldName)),
-                    // Pre-fill the signed-in Windows user.
-                    value = mutableStateOf(System.getProperty("user.name").orEmpty())
+                    value = mutableStateOf(username)
                 )
             )
             .addField(
-                LoginFormFieldName.PASSWORD, FormField(
-                    validator = Validator()
-                            .addRule(notNullRule(LoginFormFieldName.PASSWORD.fieldName))
-                )
+                // Optional: an account without an operating system password signs in with it left empty.
+                LoginFormFieldName.PASSWORD, FormField(validator = Validator())
             )
             .addField(
                 LoginFormFieldName.MASTER_PASSWORD, FormField(

@@ -161,7 +161,7 @@ fun LoginScreenContent(
     navigator: Navigator?,
     loginState: UiState<User>
 ) {
-    val formValidator = remember { loginFormValidator() }
+    val formValidator = remember { loginFormValidator(screenModel.suggestedUsername) }
     val passwordFocus = remember { FocusRequester() }
 
     fun submit() {
@@ -182,9 +182,10 @@ fun LoginScreenContent(
         AuthHeader("Welcome back", "Sign in with your ${core.platform.Platform.name} account, then unlock your vault.")
         VaultSwitcher()
         ValidatedField(formValidator, LoginFormFieldName.USERNAME, "${core.platform.Platform.name} username", Icons.Default.Person,
-            helper = "user, DOMAIN\\user or you@outlook.com", onSubmit = ::submit)
+            helper = "Filled in for you: the account this vault belongs to.", onSubmit = ::submit)
         ValidatedField(formValidator, LoginFormFieldName.PASSWORD, "${core.platform.Platform.name} password", Icons.Default.Key,
-            isPassword = true, focusRequester = passwordFocus, onSubmit = ::submit)
+            isPassword = true, helper = "Leave empty if your ${core.platform.Platform.name} account has no password.",
+            focusRequester = passwordFocus, onSubmit = ::submit)
         ValidatedField(formValidator, LoginFormFieldName.MASTER_PASSWORD, "Master password", Icons.Default.Lock,
             isPassword = true, helper = "Encrypts your vault. It is never stored.", onSubmit = ::submit)
         SvButton(
@@ -206,7 +207,8 @@ fun RegisterScreenContent(
     navigator: Navigator?,
     registerState: UiState<*> = UiState.Idle
 ) {
-    val formValidator = remember { registerFormValidator() }
+    val formValidator = remember { registerFormValidator(registerScreenModel.suggestedUsername) }
+    val emailFocus = remember { FocusRequester() }
 
     fun submit() {
         formValidator.validateAllFields()
@@ -219,15 +221,19 @@ fun RegisterScreenContent(
         }
     }
 
+    // The username is pre-filled, so start in the email field.
+    LaunchedEffect(Unit) { bestEffort { emailFocus.requestFocus() } }
+
     AuthLayout {
         AuthHeader("Create your vault", "Link SecVault to your ${core.platform.Platform.name} account. You'll set a master password when you first sign in.")
         VaultSwitcher()
         ValidatedField(formValidator, RegisterFieldName.USERNAME, "${core.platform.Platform.name} username", Icons.Default.Person,
-            helper = "user, DOMAIN\\user or you@outlook.com", onSubmit = ::submit)
+            helper = "Filled in with the account you're signed in with.", onSubmit = ::submit)
         ValidatedField(formValidator, RegisterFieldName.EMAIL, "Email", Icons.Default.Email,
-            helper = "Backups are shared with this address.", onSubmit = ::submit)
+            helper = "Backups are shared with this address.", focusRequester = emailFocus, onSubmit = ::submit)
         ValidatedField(formValidator, RegisterFieldName.PASSWORD, "${core.platform.Platform.name} password", Icons.Default.Key,
-            isPassword = true, helper = "Checked with ${core.platform.Platform.name}; SecVault doesn't store it.", onSubmit = ::submit)
+            isPassword = true, helper = "Checked with ${core.platform.Platform.name}, never stored. Leave empty if your account has no password.",
+            onSubmit = ::submit)
         SvButton(
             text = "Create account",
             icon = Icons.Default.PersonAdd,

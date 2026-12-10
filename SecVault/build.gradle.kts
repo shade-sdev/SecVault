@@ -35,6 +35,7 @@ val junitVersion = gradleProperty("junitVersion")
 val applicationName = gradleProperty("applicationName")
 val applicationVersion = gradleProperty("applicationVersion")
 val outputDir = layout.buildDirectory.dir("compose/binaries/main/app/SecVault")
+val updaterResources = layout.buildDirectory.dir("updater-resources")
 
 plugins {
     kotlin("jvm")
@@ -130,6 +131,14 @@ tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
     }
 }
 
+// Copies the published Windows updater into the app resources (app/resources/SecVaultUpdater.exe in the packaged
+// app). Without a published updater (a dev checkout) the app is packaged without one.
+val stageUpdater = tasks.register<Sync>("stageUpdater") {
+    from(file("${projectDir.parent}/SecVaultUpdater/SecVaultUpdater/bin/Release/net9.0/win-x64/publish/SecVaultUpdater.exe"))
+    into(updaterResources.map { it.dir("windows") })
+}
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(stageUpdater) }
+
 // Puts applicationVersion (gradle.properties) on the classpath as version.properties, read by core.AppVersion,
 // so the app shows the version it was built as.
 val generateVersionResource = tasks.register("generateVersionResource") {
@@ -161,8 +170,12 @@ compose.desktop {
 
         nativeDistributions {
             includeAllModules = true
-            // AppImage is the Windows release (a folder zipped by CI). Dmg is built on macOS and Deb on Linux.
-            targetFormats(TargetFormat.AppImage, TargetFormat.Dmg, TargetFormat.Deb)
+            // Windows: AppImage is the update zip (a folder zipped by CI) and Exe the installer for new installs.
+            // Dmg is built on macOS and Deb on Linux.
+            targetFormats(TargetFormat.AppImage, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb)
+
+            // The updater goes in app/resources (see stageUpdater); SecVault copies it next to SecVault.exe on start.
+            appResourcesRootDir.set(updaterResources)
 
             packageName = applicationName
             packageVersion = applicationVersion
@@ -174,7 +187,12 @@ compose.desktop {
             windows {
                 menuGroup = applicationName
                 shortcut = true
-                perUserInstall = false
+                // Per-user, in the user's AppData: no admin prompt, and the folder stays writable for the vault
+                // database (kept next to SecVault.exe) and for the updater, which replaces the app's files.
+                perUserInstall = true
+                dirChooser = true
+                // Never change: Windows uses it to upgrade the installed copy instead of installing a second one.
+                upgradeUuid = "FB9B46F5-779B-4E80-9C7F-DE774E967178"
                 iconFile.set(project.file("src/main/resources/assets/icon.ico"))
             }
 
@@ -205,10 +223,9 @@ tasks.register("releaseAppImage") {
     val yamlFile = outputDir.map { it.file("application-prod.yaml") }
     val resourceFile = project.file("src/main/resources/application-prod.yaml")
 
-    val exeSource = file("${projectDir.parent}/SecVaultUpdater/SecVaultUpdater/bin/Release/net9.0/win-x64/publish/SecVaultUpdater.exe")
-    // Shipped under a staging name: an installed updater can't overwrite its own running .exe, so SecVault
-    // swaps this file into place as SecVaultUpdater.exe on its next start (see core.UpdaterBootstrap).
-    val exeDestination = outputDir.map { it.file("SecVaultUpdater.new.exe") }
+    // The updater is inside the image, in app/resources (stageUpdater). It must not be next to SecVault.exe: an
+    // installed updater extracting this release can't overwrite its own running .exe.
+    val bundledUpdater = outputDir.map { it.file("app/resources/SecVaultUpdater.exe") }
 
     doLast {
         jsonFile.get().asFile.parentFile.mkdirs()
@@ -229,20 +246,33 @@ tasks.register("releaseAppImage") {
             println("Warning: application-prod.yaml not found at ${resourceFile.absolutePath}")
         }
 
-        if (!exeSource.exists()) {
-            throw GradleException("SecVaultUpdater.exe not found at ${exeSource.absolutePath}. Run `dotnet publish -c Release` in SecVaultUpdater/SecVaultUpdater first.")
+        if (!bundledUpdater.get().asFile.isFile) {
+            throw GradleException("The app image has no updater. Run `dotnet publish -c Release` in SecVaultUpdater/SecVaultUpdater, then build again.")
         }
-        exeSource.copyTo(exeDestination.get().asFile, overwrite = true)
-        // Never ship the live name: an older updater would fail trying to overwrite itself mid-install.
-        exeDestination.get().asFile.resolveSibling("SecVaultUpdater.exe").delete()
-        println("Copied updater as ${exeDestination.get().asFile.absolutePath}")
-
+        // Leftovers from builds before the updater moved into app/resources.
+        listOf("SecVaultUpdater.exe", "SecVaultUpdater.new.exe").forEach { jsonFile.get().asFile.resolveSibling(it).delete() }
     }
 }
 
+// createDistributable, not packageAppImage: both write the same folder, but only createDistributable copies the
+// app resources (the updater) into it.
 tasks.named("releaseAppImage") {
-    dependsOn(tasks.matching { it.name.startsWith("packageAppImage") })
+    dependsOn("createDistributable")
 }
+
+// The installer must carry the updater too, or installed copies could never update.
+tasks.matching { it.name == "packageExe" || it.name == "packageReleaseExe" }.configureEach {
+    // The installer packs the finished release image (with app.json next to SecVault.exe), so build that first.
+    dependsOn("releaseAppImage")
+    mustRunAfter(tasks.matching { it.name.startsWith("packageAppImage") })
+    val updater = updaterResources.map { it.file("windows/SecVaultUpdater.exe") }
+    doFirst {
+        if (!updater.get().asFile.isFile) {
+            throw GradleException("SecVaultUpdater.exe isn't published. Run `dotnet publish -c Release` in SecVaultUpdater/SecVaultUpdater first.")
+        }
+    }
+}
+
 // Renders src/main/resources/assets/icon.svg into icon.png, icon.ico and the updater's icon.ico.
 tasks.register<JavaExec>("generateIcons") {
     group = "production"

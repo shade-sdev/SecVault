@@ -21,6 +21,9 @@ class LoginScreenModel(
     private val _loginState = MutableStateFlow<UiState<User>>(UiState.Idle)
     val loginState: StateFlow<UiState<User>> = _loginState.asStateFlow()
 
+    /** Pre-filled in the username field: the vault's account, or the signed-in operating system account. */
+    val suggestedUsername: String = authenticationManager.suggestedSignInName()
+
     fun login(username: String, password: String, masterPassword: String) {
         screenModelScope.launch(dispatcher) {
             _loginState.value = UiState.Loading

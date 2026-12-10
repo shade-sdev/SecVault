@@ -54,7 +54,7 @@ fun main() {
     }
 
     // A release may ship a new updater under a staging name; put it in place.
-    UpdaterBootstrap.installStagedUpdaterAsync()
+    UpdaterBootstrap.installUpdaterAsync()
 
     // Opening the database (Flyway, Hikari) and the services takes about as long as starting the window and the
     // renderer, so do both at once: the window appears straight away and plays the intro while the vault opens.

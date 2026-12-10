@@ -42,6 +42,17 @@ class AuthenticationManager(
     }
 
     /**
+     * The name to pre-fill on the sign-in screen: the account this vault was created with, or the operating
+     * system account SecVault runs as when the vault has no account (or several) yet.
+     */
+    fun suggestedSignInName(): String =
+        runCatching { userRepository.findAll().singleOrNull()?.userName }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: OsAuth.currentAccountName()
+
+    /** The operating system account SecVault runs as, pre-filled when creating an account. */
+    fun currentAccountName(): String = OsAuth.currentAccountName()
+
+    /**
      * Signs in with the operating system account (Windows, macOS or Linux). Every launch requires this; no session is kept between launches.
      */
     suspend fun login(username: String, password: String): Result<User> {
