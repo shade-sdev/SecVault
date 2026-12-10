@@ -23,11 +23,16 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+      actions: read # SignPath downloads the unsigned artifact with the job's token
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
     env:
-      # Optional Authenticode signing: add WINDOWS_CERT_PFX_BASE64 and WINDOWS_CERT_PASSWORD repository secrets.
+      # Optional Authenticode signing, two ways (see README, "Code signing"):
+      # - SignPath (free for open source): SIGNPATH_API_TOKEN secret and SIGNPATH_ORGANIZATION_ID variable.
+      # - Your own certificate: WINDOWS_CERT_PFX_BASE64 and WINDOWS_CERT_PASSWORD secrets.
+      # With neither, releases are unsigned. SignPath wins if both are set.
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
       HAS_SIGNING_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
 
     steps:
@@ -85,8 +90,54 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Gradle failed.' }
           Copy-Item build/compose/binaries/main/exe/SecVault-*.exe ../SecVault-Setup.exe
 
+      # SignPath signs release builds only: each request may need approval in SignPath, and the open-source
+      # programme is meant for releases. The files go up as an artifact and come back signed in the same layout
+      # (paths from the repository root), matching .signpath/artifact-configuration.xml.
+      - name: Upload files for SignPath
+        id: unsigned
+        if: env.HAS_SIGNPATH == 'true' && steps.version.outputs.release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-executables
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            SecVault/build/compose/binaries/main/app/SecVault/SecVault.exe
+            SecVault/build/compose/binaries/main/app/SecVault/app/resources/SecVaultUpdater.exe
+            SecVault-Setup.exe
+
+      - name: Sign with SignPath
+        if: env.HAS_SIGNPATH == 'true' && steps.version.outputs.release == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'SecVault' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'initial' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          # Leaves time to approve the request in SignPath if the policy asks for manual approval.
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Use signed files
+        if: env.HAS_SIGNPATH == 'true' && steps.version.outputs.release == 'true'
+        shell: pwsh
+        run: |
+          $files = 'SecVault/build/compose/binaries/main/app/SecVault/SecVault.exe',
+                   'SecVault/build/compose/binaries/main/app/SecVault/app/resources/SecVaultUpdater.exe',
+                   'SecVault-Setup.exe'
+          foreach ($file in $files) {
+            $signed = Join-Path signed $file
+            if (-not (Test-Path $signed)) { throw "SignPath didn't return $file" }
+            if ((Get-AuthenticodeSignature $signed).Status -ne 'Valid') { throw "$file came back without a valid signature" }
+            Copy-Item $signed $file -Force
+          }
+          Remove-Item signed -Recurse -Force
+
       - name: Sign executables
-        if: env.HAS_SIGNING_CERT == 'true'
+        if: env.HAS_SIGNING_CERT == 'true' && env.HAS_SIGNPATH != 'true'
         shell: pwsh
         env:
           CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}

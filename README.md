@@ -168,10 +168,24 @@ Only deploy keys with write access can bypass, so keep this the only one.
 
 **Code signing (optional).** Updates don't depend on it: the updater checks the ECDSA signature on `update.json` and
 the zip's SHA-256. Authenticode only changes what Windows shows on download and first run: unsigned, SmartScreen says
-"Windows protected your PC" (More info → Run anyway) and some antivirus tools are more suspicious. To sign, get a
-code-signing certificate (an OV/EV certificate from a CA, or Azure Trusted Signing) and set the
-`WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD` secrets; CI then signs `SecVault.exe`, the updater and
-`SecVault-Setup.exe`. A self-signed certificate doesn't help on other people's PCs.
+"Windows protected your PC" (More info → Run anyway). CI signs `SecVault.exe`, the updater and `SecVault-Setup.exe`
+in one of two ways (SignPath wins if both are set up; with neither, releases are unsigned):
+
+- **SignPath Foundation** (free for open-source projects; release builds only). Apply at signpath.org with this
+  repository. Once accepted, in the SignPath project: add `.signpath/artifact-configuration.xml` as the artifact
+  configuration, and link a signing policy to the GitHub trusted build system. Then in GitHub (*Settings → Secrets
+  and variables → Actions*):
+  - secret `SIGNPATH_API_TOKEN`: an API token of a SignPath user allowed to submit to the policy;
+  - variable `SIGNPATH_ORGANIZATION_ID`;
+  - optional variables `SIGNPATH_PROJECT_SLUG` (default `SecVault`), `SIGNPATH_SIGNING_POLICY_SLUG` (default
+    `release-signing`) and `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG` (default `initial`) if your slugs differ.
+
+  If the policy needs manual approval, approve the request in SignPath while the release run waits (up to an hour).
+- **Your own certificate** (bought from a CA, as a `.pfx`): set the `WINDOWS_CERT_PFX_BASE64` (the `.pfx` as
+  base64) and `WINDOWS_CERT_PASSWORD` secrets. A self-signed certificate doesn't help on other people's PCs.
+
+The files inside the installer are packed before signing, so only the installer itself and the files in
+`SecVault.zip` carry signatures.
 
 **One-time setup:** CI signs `update.json` with the key in the `UPDATE_SIGNING_KEY` repository secret:
 
@@ -197,3 +211,7 @@ The passphrase generator uses the [EFF long word list](https://www.eff.org/dice)
 Foundation, licensed under [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/). KDBX support uses
 [kotpass](https://github.com/keemobile/kotpass) (MIT) and macOS/Linux sign-in uses
 [libpam4j](https://github.com/kohsuke/libpam4j) (MIT).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

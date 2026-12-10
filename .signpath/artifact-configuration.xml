@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for the "Upload files for SignPath" step in .github/workflows/build.yml.
+  Paste this into the SignPath project (Artifact configurations). The paths match the artifact, which keeps the
+  files' paths from the repository root. Change both together.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="SecVault/build/compose/binaries/main/app/SecVault/SecVault.exe">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="SecVault/build/compose/binaries/main/app/SecVault/app/resources/SecVaultUpdater.exe">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="SecVault-Setup.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
