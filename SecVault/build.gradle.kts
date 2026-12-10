@@ -223,9 +223,11 @@ tasks.register("releaseAppImage") {
     val yamlFile = outputDir.map { it.file("application-prod.yaml") }
     val resourceFile = project.file("src/main/resources/application-prod.yaml")
 
-    // The updater is inside the image, in app/resources (stageUpdater). It must not be next to SecVault.exe: an
-    // installed updater extracting this release can't overwrite its own running .exe.
+    // Compose puts the updater in app/resources (stageUpdater). Move it next to SecVault.exe, where the installer
+    // (packageExe packs this folder) must install it and where shortcuts start it. SecVault.zip carries it in
+    // app/resources instead (see the "Zip release" CI step), because a running updater can't replace itself.
     val bundledUpdater = outputDir.map { it.file("app/resources/SecVaultUpdater.exe") }
+    val rootUpdater = outputDir.map { it.file("SecVaultUpdater.exe") }
 
     doLast {
         jsonFile.get().asFile.parentFile.mkdirs()
@@ -246,11 +248,17 @@ tasks.register("releaseAppImage") {
             println("Warning: application-prod.yaml not found at ${resourceFile.absolutePath}")
         }
 
-        if (!bundledUpdater.get().asFile.isFile) {
+        val bundled = bundledUpdater.get().asFile
+        val root = rootUpdater.get().asFile
+        if (bundled.isFile) {
+            bundled.copyTo(root, overwrite = true)
+            bundled.delete()
+        }
+        if (!root.isFile) {
             throw GradleException("The app image has no updater. Run `dotnet publish -c Release` in SecVaultUpdater/SecVaultUpdater, then build again.")
         }
-        // Leftovers from builds before the updater moved into app/resources.
-        listOf("SecVaultUpdater.exe", "SecVaultUpdater.new.exe").forEach { jsonFile.get().asFile.resolveSibling(it).delete() }
+        root.resolveSibling("SecVaultUpdater.new.exe").delete() // leftover from builds before 0.7.6
+        println("Updater: ${root.absolutePath}")
     }
 }
 
@@ -265,10 +273,11 @@ tasks.matching { it.name == "packageExe" || it.name == "packageReleaseExe" }.con
     // The installer packs the finished release image (with app.json next to SecVault.exe), so build that first.
     dependsOn("releaseAppImage")
     mustRunAfter(tasks.matching { it.name.startsWith("packageAppImage") })
-    val updater = updaterResources.map { it.file("windows/SecVaultUpdater.exe") }
+    // The installer must put the updater next to SecVault.exe, or installed copies start without one.
+    val updater = outputDir.map { it.file("SecVaultUpdater.exe") }
     doFirst {
         if (!updater.get().asFile.isFile) {
-            throw GradleException("SecVaultUpdater.exe isn't published. Run `dotnet publish -c Release` in SecVaultUpdater/SecVaultUpdater first.")
+            throw GradleException("The app image has no SecVaultUpdater.exe next to SecVault.exe; the installer would ship without it.")
         }
     }
 }

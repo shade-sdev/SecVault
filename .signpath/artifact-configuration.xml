@@ -9,7 +9,7 @@
     <pe-file path="SecVault/build/compose/binaries/main/app/SecVault/SecVault.exe">
       <authenticode-sign />
     </pe-file>
-    <pe-file path="SecVault/build/compose/binaries/main/app/SecVault/app/resources/SecVaultUpdater.exe">
+    <pe-file path="SecVault/build/compose/binaries/main/app/SecVault/SecVaultUpdater.exe">
       <authenticode-sign />
     </pe-file>
     <pe-file path="SecVault-Setup.exe">

@@ -103,7 +103,7 @@ jobs:
           if-no-files-found: error
           path: |
             SecVault/build/compose/binaries/main/app/SecVault/SecVault.exe
-            SecVault/build/compose/binaries/main/app/SecVault/app/resources/SecVaultUpdater.exe
+            SecVault/build/compose/binaries/main/app/SecVault/SecVaultUpdater.exe
             SecVault-Setup.exe
 
       - name: Sign with SignPath
@@ -126,7 +126,7 @@ jobs:
         shell: pwsh
         run: |
           $files = 'SecVault/build/compose/binaries/main/app/SecVault/SecVault.exe',
-                   'SecVault/build/compose/binaries/main/app/SecVault/app/resources/SecVaultUpdater.exe',
+                   'SecVault/build/compose/binaries/main/app/SecVault/SecVaultUpdater.exe',
                    'SecVault-Setup.exe'
           foreach ($file in $files) {
             $signed = Join-Path signed $file
@@ -148,7 +148,7 @@ jobs:
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object FullName | Select-Object -Last 1
           $app = 'SecVault/build/compose/binaries/main/app/SecVault'
           # The installer is built before this step, so the copies inside it stay unsigned; the installer itself is signed.
-          foreach ($exe in "$app/SecVault.exe", "$app/app/resources/SecVaultUpdater.exe", "SecVault-Setup.exe") {
+          foreach ($exe in "$app/SecVault.exe", "$app/SecVaultUpdater.exe", "SecVault-Setup.exe") {
             if (Test-Path $exe) {
               & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe
               if ($LASTEXITCODE -ne 0) { throw "signtool failed for $exe" }
@@ -156,9 +156,16 @@ jobs:
           }
           Remove-Item $pfx
 
+      # The image has the updater next to SecVault.exe (for the installer). In the zip it goes to app/resources:
+      # the updater installing the zip can't replace its own running .exe, so SecVault swaps it in on next start.
       - name: Zip release
         shell: pwsh
-        run: Compress-Archive -Path SecVault/build/compose/binaries/main/app/SecVault/* -DestinationPath SecVault.zip
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'zip'
+          Copy-Item SecVault/build/compose/binaries/main/app/SecVault $stage -Recurse
+          New-Item -ItemType Directory -Force "$stage/app/resources" | Out-Null
+          Move-Item "$stage/SecVaultUpdater.exe" "$stage/app/resources/SecVaultUpdater.exe"
+          Compress-Archive -Path "$stage/*" -DestinationPath SecVault.zip
 
       # The updater refuses updates whose SHA-256 doesn't match the "Sha256" value in update.json.
       - name: Compute SHA-256
