@@ -110,7 +110,7 @@ Requirements: JDK 17+, and the .NET 9 SDK for the updater.
 cd SecVault
 ./gradlew run                 # run in development (uses application-dev.yaml)
 ./gradlew releaseAppImage     # Windows: packaged app in build/compose/binaries/main/app/SecVault
-./gradlew packageExe          # Windows: installer in build/compose/binaries/main/exe
+./gradlew packageInstaller    # Windows: installer in build/installer (shortcuts start the updater)
 ./gradlew packageDmg          # macOS: DMG in build/compose/binaries/main/dmg
 ./gradlew packageDeb          # Linux: DEB in build/compose/binaries/main/deb
 ```
@@ -143,9 +143,11 @@ Tests use throwaway SQLite databases and a separate home folder (`build/test-hom
 Bump `applicationVersion` in `SecVault/gradle.properties` and push to `master`. That's all. When CI sees a version
 with no release yet, it runs the tests, builds `SecVault.zip` and the installer `SecVault-Setup.exe`, signs
 `update.json`, then creates the tag and a GitHub release with those files. New users run `SecVault-Setup.exe`
-(Compose's jpackage installer): a per-user install in `%LOCALAPPDATA%\SecVault`, no admin rights, so the vault
-database next to `SecVault.exe` and the updater can write there. Installed copies update from `SecVault.zip`: the
-sign-in screen offers a newer release and starts `SecVaultUpdater.exe`, which verifies and installs it. The updater reads `update.json` from the latest release, so installed copies start updating
+(jpackage, built by `packageInstaller`): a per-user install in `%LOCALAPPDATA%\SecVault`, no admin rights, so the
+vault database next to `SecVault.exe` and the updater can write there. Its desktop and Start menu shortcuts start
+`SecVaultUpdater.exe`, which installs any newer release from `SecVault.zip` and then starts SecVault (jpackage can
+only make shortcuts to the app itself, so `packageInstaller` adds them through a `main.wxs` built from the JDK's own
+template). The sign-in screen also offers new releases when SecVault was started directly. The updater reads `update.json` from the latest release, so installed copies start updating
 as soon as the release is published. CI never pushes to `master`. Pushes that don't change the version only build
 and test.
 

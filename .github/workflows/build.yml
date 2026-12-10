@@ -80,15 +80,15 @@ jobs:
         working-directory: SecVaultUpdater/SecVaultUpdater
         run: dotnet publish -c Release
 
-      # The app image becomes SecVault.zip (installed copies update from it) and packageExe wraps the same image
-      # in the installer for new installs (Compose/jpackage, per-user, no admin rights).
+      # The app image becomes SecVault.zip (installed copies update from it) and packageInstaller wraps the same
+      # image in the installer for new installs (jpackage, per-user, no admin rights, shortcuts start the updater).
       - name: Build app image and installer
         working-directory: SecVault
         shell: pwsh
         run: |
-          ./gradlew.bat releaseAppImage packageExe --warning-mode all
+          ./gradlew.bat releaseAppImage packageInstaller --warning-mode all
           if ($LASTEXITCODE -ne 0) { throw 'Gradle failed.' }
-          Copy-Item build/compose/binaries/main/exe/SecVault-*.exe ../SecVault-Setup.exe
+          Copy-Item build/installer/SecVault-*.exe ../SecVault-Setup.exe
 
       # SignPath signs release builds only: each request may need approval in SignPath, and the open-source
       # programme is meant for releases. The files go up as an artifact and come back signed in the same layout

@@ -1,4 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.net.URI
+import java.nio.file.FileSystems
+import java.nio.file.Files
 
 fun gradleProperty(name: String): String = providers.gradleProperty(name).get()
 
@@ -233,7 +236,7 @@ tasks.register("releaseAppImage") {
     val resourceFile = project.file("src/main/resources/application-prod.yaml")
 
     // Compose puts the updater in app/resources (stageUpdater). Move it next to SecVault.exe, where the installer
-    // (packageExe packs this folder) must install it and where shortcuts start it. SecVault.zip carries it in
+    // (packageInstaller packs this folder) must install it and where shortcuts start it. SecVault.zip carries it in
     // app/resources instead (see the "Zip release" CI step), because a running updater can't replace itself.
     val bundledUpdater = outputDir.map { it.file("app/resources/SecVaultUpdater.exe") }
     val rootUpdater = outputDir.map { it.file("SecVaultUpdater.exe") }
@@ -278,16 +281,84 @@ tasks.named("releaseAppImage") {
 }
 
 // The installer must carry the updater too, or installed copies could never update.
+// Compose's own packageExe can only make shortcuts to SecVault.exe, but the installed shortcuts must start
+// SecVaultUpdater.exe (it installs updates, then starts SecVault). So the installer is built here with the same
+// jpackage, from the release image, plus a main.wxs: the JDK's own template with two shortcuts to the updater added.
 tasks.matching { it.name == "packageExe" || it.name == "packageReleaseExe" }.configureEach {
-    // The installer packs the finished release image (with app.json next to SecVault.exe), so build that first.
-    dependsOn("releaseAppImage")
-    mustRunAfter(tasks.matching { it.name.startsWith("packageAppImage") })
-    // The installer must put the updater next to SecVault.exe, or installed copies start without one.
-    val updater = outputDir.map { it.file("SecVaultUpdater.exe") }
+    doFirst { throw GradleException("Use `gradlew packageInstaller`: packageExe's shortcuts would start SecVault.exe instead of the updater.") }
+}
+
+tasks.register<Exec>("packageInstaller") {
+    group = "production"
+    description = "Builds the Windows installer (build/installer/SecVault-<version>.exe) with shortcuts to the updater"
+    dependsOn("releaseAppImage", "unzipWix")
+
+    val image = outputDir.map { it.asFile }
+    val wixDir = layout.buildDirectory.dir("wix311").map { it.asFile }
+    val resourceDir = layout.buildDirectory.dir("installer-resources").map { it.asFile }
+    val dest = layout.buildDirectory.dir("installer").map { it.asFile }
+    val icon = file("src/main/resources/assets/icon.ico")
+    val javaHome = File(System.getProperty("java.home"))
+    val version = applicationVersion
+    val name = applicationName
+
     doFirst {
-        if (!updater.get().asFile.isFile) {
-            throw GradleException("The app image has no SecVaultUpdater.exe next to SecVault.exe; the installer would ship without it.")
-        }
+        val updater = File(image.get(), "SecVaultUpdater.exe")
+        if (!updater.isFile) throw GradleException("The app image has no SecVaultUpdater.exe next to SecVault.exe.")
+
+        // The template of the jpackage that runs below (it differs between JDK versions).
+        val jrt = FileSystems.getFileSystem(URI.create("jrt:/"))
+        val template = Files.readString(jrt.getPath("/modules/jdk.jpackage/jdk/jpackage/internal/resources/main.wxs"))
+        val iconPath = icon.absolutePath.replace("&", "&amp;")
+        val shortcuts = """
+    <!-- SecVault: shortcuts start the updater, which installs any update and then starts SecVault. -->
+    <DirectoryRef Id="TARGETDIR">
+      <Directory Id="DesktopFolder"/>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="SvMenuFolder" Name="$name"/>
+      </Directory>
+    </DirectoryRef>
+    <Icon Id="SvShortcutIcon.ico" SourceFile="$iconPath"/>
+    <ComponentGroup Id="SvUpdaterShortcuts">
+      <Component Id="SvDesktopShortcut" Directory="DesktopFolder" Guid="{F81771A9-A435-4B55-A5E7-3BAB802401CE}">
+        <Shortcut Id="SvDesktopShortcut" Name="$name" Target="[INSTALLDIR]SecVaultUpdater.exe" WorkingDirectory="INSTALLDIR" Icon="SvShortcutIcon.ico"/>
+        <RegistryValue Root="HKCU" Key="Software\Shade Dev\$name" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+      <Component Id="SvMenuShortcut" Directory="SvMenuFolder" Guid="{175EA789-BD4E-4804-873F-5F22F0905A34}">
+        <Shortcut Id="SvMenuShortcut" Name="$name" Target="[INSTALLDIR]SecVaultUpdater.exe" WorkingDirectory="INSTALLDIR" Icon="SvShortcutIcon.ico"/>
+        <RemoveFolder Id="SvRemoveMenuFolder" On="uninstall"/>
+        <RegistryValue Root="HKCU" Key="Software\Shade Dev\$name" Name="MenuShortcut" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </ComponentGroup>
+"""
+        val filesRef = "<ComponentGroupRef Id=\"Files\"/>"
+        check(filesRef in template && "</Product>" in template) { "Unexpected jpackage main.wxs template; update packageInstaller." }
+        val mainWxs = template
+            .replace(filesRef, "$filesRef\n      <ComponentGroupRef Id=\"SvUpdaterShortcuts\"/>")
+            .replace("</Product>", "$shortcuts  </Product>")
+        resourceDir.get().apply { deleteRecursively(); mkdirs() }.resolve("main.wxs").writeText(mainWxs)
+        dest.get().apply { deleteRecursively(); mkdirs() }
+
+        environment("PATH", wixDir.get().absolutePath + File.pathSeparator + System.getenv("PATH"))
+        commandLine(
+            File(javaHome, "bin/jpackage.exe").absolutePath,
+            "--type", "exe",
+            "--app-image", image.get().absolutePath,
+            "--dest", dest.get().absolutePath,
+            "--name", name,
+            "--app-version", version,
+            "--vendor", "Shade Dev",
+            "--description", "A secure vault application for managing encrypted data.",
+            "--copyright", "© 2025 Shade Dev. All rights reserved.",
+            "--icon", icon.absolutePath,
+            "--resource-dir", resourceDir.get().absolutePath,
+            // Per-user, in the user's AppData: no admin prompt, and the folder stays writable for the vault
+            // database (next to SecVault.exe) and for the updater, which replaces the app's files.
+            "--win-per-user-install",
+            "--win-dir-chooser",
+            // Never change: Windows uses it to upgrade the installed copy instead of installing a second one.
+            "--win-upgrade-uuid", "FB9B46F5-779B-4E80-9C7F-DE774E967178",
+        )
     }
 }
 
